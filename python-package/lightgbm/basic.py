@@ -16,7 +16,7 @@ import warnings
 from collections import OrderedDict
 from copy import deepcopy
 from enum import Enum
-from functools import wraps
+from functools import cache, wraps
 from os import SEEK_END, environ
 from os.path import getsize
 from pathlib import Path
@@ -30,7 +30,15 @@ import narwhals.stable.v2.typing as nwt
 import numpy as np
 import scipy.sparse
 
-from .compat import PANDAS_INSTALLED, concat, pd_CategoricalDtype, pd_DataFrame, pd_Series
+from .compat import (
+    PANDAS_INSTALLED,
+    PYARROW_C_STREAM_SUPPORTED,
+    concat,
+    pd_CategoricalDtype,
+    pd_DataFrame,
+    pd_Series,
+    pd_SparseDtype,
+)
 
 if TYPE_CHECKING:
     from typing import Literal, TypeGuard
@@ -394,6 +402,15 @@ _pycapsule_get_pointer.argtypes = [ctypes.py_object, ctypes.c_char_p]
 def _extract_arrow_stream_capsule_pointer(pycapsule: object) -> ctypes.c_void_p:
     """Extract the raw pointer from a PyCapsule returned by __arrow_c_stream__."""
     return ctypes.c_void_p(_pycapsule_get_pointer(pycapsule, b"arrow_array_stream"))
+
+
+def _arrow_c_stream(data: nw.DataFrame) -> Any:
+    if data.implementation.is_pandas():
+        import pyarrow as pa  # noqa: PLC0415
+
+        # pandas' own Arrow export adds a non-default index as a column, which would be read as a feature
+        return pa.Table.from_pandas(data.to_native(), preserve_index=False).__arrow_c_stream__()
+    return data.__arrow_c_stream__()
 
 
 def _data_to_2d_numpy(
@@ -775,6 +792,39 @@ def _pandas_df_to_numpy(data: pd_DataFrame) -> np.ndarray:
     df_dtypes.append(np.float32)
     target_dtype = np.result_type(*df_dtypes)
     return _pandas_to_numpy(data, target_dtype=target_dtype)
+
+
+def _is_single_float_block(data: pd_DataFrame) -> bool:
+    """Return True if the DataFrame is stored as a single float32 or float64 block.
+
+    Uses the private ``_mgr.nblocks`` (pandas 1.x to 3.x); returns False if it is missing.
+    """
+    dtypes = set(data.dtypes)
+    is_single_block = getattr(getattr(data, "_mgr", None), "nblocks", None) == 1
+    return is_single_block and len(dtypes) == 1 and next(iter(dtypes)) in (np.float32, np.float64)
+
+
+@cache
+def _warn_pandas_without_pyarrow() -> None:
+    _log_warning("pandas DataFrame is copied into a dense NumPy array. Install pyarrow>=14 to avoid this copy.")
+
+
+def _use_numpy_for_pandas(data: pd_DataFrame) -> bool:
+    """Return True if a pandas DataFrame should be converted with NumPy instead of the Arrow C stream.
+
+    NumPy is used when a dtype can't go through Arrow, when ``to_numpy()`` is a zero-copy view (a single float block),
+    or when pyarrow is too old. Otherwise ``to_numpy()`` would make a dense copy.
+    """
+    # SparseDtype can't be exported through the Arrow C stream: https://github.com/narwhals-dev/narwhals/issues/3722
+    # float16 isn't supported by the Arrow reader in src/arrow/array.hpp
+    if any(isinstance(dtype, pd_SparseDtype) or dtype == np.float16 for dtype in set(data.dtypes)):
+        return True
+    if _is_single_float_block(data):
+        return True
+    if not PYARROW_C_STREAM_SUPPORTED:
+        _warn_pandas_without_pyarrow()
+        return True
+    return False
 
 
 def _data_from_narwhals(
@@ -1170,9 +1220,7 @@ class _InnerPredictor:
                 num_iteration=num_iteration,
                 predict_type=predict_type,
             )
-        elif isinstance(data, pd_DataFrame):
-            # NumPy-backed frames can use this path without converting through Arrow, avoiding conversion overhead
-            # when their data is contiguous. pandas SparseDtype also cannot be exported through Arrow's C-stream.
+        elif isinstance(data, pd_DataFrame) and _use_numpy_for_pandas(data):
             preds, nrow = self.__pred_for_np2d(
                 mat=_pandas_df_to_numpy(data),
                 start_iteration=start_iteration,
@@ -1698,7 +1746,7 @@ class _InnerPredictor:
         out_num_preds = ctypes.c_int64(0)
 
         # Export narwhals DataFrame to Arrow and run prediction
-        pycapsule = data.__arrow_c_stream__()
+        pycapsule = _arrow_c_stream(data)
         _safe_call(
             _LIB.LGBM_BoosterPredictForArrowStream(
                 self._handle,
@@ -2202,7 +2250,7 @@ class Dataset:
             self.__init_from_csc(csc=data, params_str=params_str, ref_dataset=ref_dataset)
         elif isinstance(data, np.ndarray):
             self.__init_from_np2d(mat=data, params_str=params_str, ref_dataset=ref_dataset)
-        elif isinstance(data, pd_DataFrame):
+        elif isinstance(data, pd_DataFrame) and _use_numpy_for_pandas(data):
             self.__init_from_np2d(mat=_pandas_df_to_numpy(data), params_str=params_str, ref_dataset=ref_dataset)
         elif nwd.is_into_dataframe(data):
             self.__init_from_narwhals(data=nw.from_native(data), params_str=params_str, ref_dataset=ref_dataset)
@@ -2491,7 +2539,7 @@ class Dataset:
     ) -> "Dataset":
         """Initialize data from a narwhals DataFrame."""
         # Export narwhals DataFrame to Arrow
-        pycapsule = data.__arrow_c_stream__()
+        pycapsule = _arrow_c_stream(data)
 
         # Create dataset
         self._handle = ctypes.c_void_p()

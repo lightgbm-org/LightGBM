@@ -2,6 +2,7 @@
 """Compatibility library."""
 
 import inspect
+from importlib.metadata import PackageNotFoundError, version
 from typing import TYPE_CHECKING, Any, List
 
 # scikit-learn is intentionally imported first here,
@@ -153,6 +154,7 @@ try:
     from pandas import CategoricalDtype as pd_CategoricalDtype
     from pandas import DataFrame as pd_DataFrame
     from pandas import Series as pd_Series
+    from pandas import SparseDtype as pd_SparseDtype
     from pandas import concat
 
     PANDAS_INSTALLED = True
@@ -177,7 +179,21 @@ except ImportError:
         def __init__(self, *args: Any, **kwargs: Any):
             pass
 
+    class pd_SparseDtype:  # type: ignore
+        """Dummy class for pandas.SparseDtype."""
+
+        def __init__(self, *args: Any, **kwargs: Any):
+            pass
+
     concat = None
+
+"""pyarrow"""
+try:
+    # narwhals needs pyarrow>=14 to export non-Arrow-native frames (e.g. pandas<2.2) through the Arrow C stream.
+    # Read the version from metadata so importing lightgbm doesn't import pyarrow.
+    PYARROW_C_STREAM_SUPPORTED = int(version("pyarrow").split(".")[0]) >= 14
+except PackageNotFoundError:
+    PYARROW_C_STREAM_SUPPORTED = False
 
 """cpu_count()"""
 

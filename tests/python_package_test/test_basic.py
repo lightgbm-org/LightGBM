@@ -1473,3 +1473,89 @@ def test_eval_result_with_std_dev_works():
 
     # reports as a cv() tuple
     assert eval_result.is_cv_result() is True
+
+
+@pytest.mark.parametrize(
+    "make_frame",
+    [
+        pytest.param(lambda pd, rng: pd.DataFrame(rng.random((50, 4))), id="float64"),
+        pytest.param(lambda pd, rng: pd.DataFrame(rng.random((50, 4)).astype(np.float32)), id="float32"),
+        pytest.param(lambda pd, rng: pd.DataFrame(rng.random((50, 4))).iloc[10:20], id="row-slice"),
+    ],
+)
+def test_single_float_block_uses_numpy(make_frame, rng):
+    pd = pytest.importorskip("pandas")
+    df = make_frame(pd, rng)
+    assert np.shares_memory(df.to_numpy(), df.to_numpy())  # to_numpy() returns a view, not a copy
+    assert lgb.basic._use_numpy_for_pandas(df)
+
+
+@pytest.mark.parametrize(
+    "make_frame",
+    [
+        pytest.param(
+            lambda pd, rng: pd.DataFrame({"x": rng.random(50), "c": pd.Categorical(["a", "b"] * 25)}),
+            id="float-and-categorical",
+        ),
+        pytest.param(
+            lambda pd, rng: pd.DataFrame({"x": rng.random(50), "i": rng.integers(0, 9, 50)}), id="float-and-int"
+        ),
+        pytest.param(lambda pd, rng: pd.DataFrame(rng.integers(0, 9, (50, 4))), id="int64"),
+    ],
+)
+def test_frames_with_non_float_columns_use_arrow(make_frame, monkeypatch, rng):
+    pd = pytest.importorskip("pandas")
+    monkeypatch.setattr(lgb.basic, "PYARROW_C_STREAM_SUPPORTED", True)
+    assert not lgb.basic._use_numpy_for_pandas(make_frame(pd, rng))
+
+
+@pytest.mark.parametrize(
+    "make_frame",
+    [
+        pytest.param(lambda pd, rng: pd.DataFrame({"s": pd.arrays.SparseArray(rng.normal(size=100))}), id="sparse"),
+        pytest.param(lambda pd, rng: pd.DataFrame({"h": rng.normal(size=100).astype(np.float16)}), id="float16"),
+    ],
+)
+def test_frames_arrow_cannot_read_use_numpy(make_frame, rng):
+    pd = pytest.importorskip("pandas")
+    assert lgb.basic._use_numpy_for_pandas(make_frame(pd, rng))
+
+
+def test_arrow_and_numpy_paths_give_same_model(monkeypatch, rng):
+    pd = pytest.importorskip("pandas")
+    pytest.importorskip("pyarrow")
+    n = 2_000
+    df = pd.DataFrame(
+        {
+            "x": rng.normal(size=n),
+            "c": pd.Categorical.from_codes(rng.integers(0, 10, n), list("abcdefghij")),
+            "i": rng.integers(0, 5, n),
+            "n": pd.array([1, None] * (n // 2), dtype="Int64"),
+            "b": pd.array([True, None] * (n // 2), dtype="boolean"),
+        },
+        index=rng.permutation(n),  # a non-default index must not become a feature on the Arrow path
+    )
+    y = rng.normal(size=n)
+    params = {"verbose": -1, "seed": 0, "deterministic": True}
+
+    monkeypatch.setattr(lgb.basic, "PYARROW_C_STREAM_SUPPORTED", True)
+    arrow_bst = lgb.train(params, lgb.Dataset(df, y), num_boost_round=10)
+    monkeypatch.setattr(lgb.basic, "PYARROW_C_STREAM_SUPPORTED", False)
+    numpy_bst = lgb.train(params, lgb.Dataset(df, y), num_boost_round=10)
+
+    assert arrow_bst.model_to_string() == numpy_bst.model_to_string()
+    np.testing.assert_allclose(arrow_bst.predict(df), numpy_bst.predict(df))
+
+
+def test_hint_without_pyarrow_is_shown_once(monkeypatch, rng):
+    pd = pytest.importorskip("pandas")
+    monkeypatch.setattr(lgb.basic, "PYARROW_C_STREAM_SUPPORTED", False)
+    lgb.basic._warn_pandas_without_pyarrow.cache_clear()
+    df = pd.DataFrame({"x": rng.random(50), "i": rng.integers(0, 9, 50)})
+    with warnings.catch_warnings(record=True) as record:
+        warnings.simplefilter("always")
+        assert lgb.basic._use_numpy_for_pandas(df)
+        assert lgb.basic._use_numpy_for_pandas(df)
+    assert [str(w.message) for w in record] == [
+        "pandas DataFrame is copied into a dense NumPy array. Install pyarrow>=14 to avoid this copy."
+    ]

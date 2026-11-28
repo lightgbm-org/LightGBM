@@ -174,6 +174,10 @@ If you are concerned about your memory consumption, you can save memory by:
 
 3. Call ``gc``
 
+4. Install ``pyarrow>=14`` when you use pandas DataFrames with columns of different dtypes (for example ``float64``
+   and ``category``). LightGBM then reads the columns through Arrow instead of copying the whole DataFrame
+   into one dense NumPy array.
+
 Setting Parameters
 ------------------
 
