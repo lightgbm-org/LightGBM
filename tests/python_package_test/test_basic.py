@@ -7,6 +7,7 @@ import warnings
 from copy import deepcopy
 from pathlib import Path
 
+import narwhals.stable.v2 as nw
 import numpy as np
 import pytest
 from scipy import sparse
@@ -960,6 +961,23 @@ def test_categorical_code_conversion_doesnt_modify_original_data(feature_name, c
         a_code = df[column_name].cat.categories.get_loc("a")
         codes = np.where(df[column_name] == "a", a_code, np.nan)
     np.testing.assert_equal(codes, data[:, 0])
+
+
+@pytest.mark.parametrize(
+    ("num_categories", "is_pandas", "expected_dtype"),
+    [
+        (1, False, nw.Int8),
+        (128, False, nw.Int8),
+        (129, False, nw.Int16),
+        (32_768, False, nw.Int16),
+        (32_769, False, nw.Int32),
+        (1, True, nw.Float32),
+        (2**24, True, nw.Float32),
+        (2**24 + 1, True, nw.Float64),
+    ],
+)
+def test_categorical_code_dtype(num_categories, is_pandas, expected_dtype):
+    assert lgb.basic._categorical_code_dtype(num_categories, is_pandas=is_pandas) == expected_dtype
 
 
 def test_pandas_categorical_json_serialization_works(rng):

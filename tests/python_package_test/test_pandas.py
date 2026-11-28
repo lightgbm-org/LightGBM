@@ -658,3 +658,25 @@ def test_pandas_unsupported_dtypes(dtype, values):
 
     with pytest.raises(ValueError, match="DataFrame dtypes must be int, float, bool, categorical or enum"):
         lgb.Dataset(df, label=y).construct()
+
+
+def test_categorical_codes_are_small_integers():
+    many = [f"c{i}" for i in range(300)]
+    df = pd.DataFrame(
+        {
+            "few": pd.Categorical(["a", "b"] * 150 + [None]),
+            "many": pd.Categorical(many + [None], categories=many),
+            "ordered": pd.Categorical(["a", "b"] * 150 + [None], categories=["a", "b"], ordered=True),
+        }
+    )
+    encoded = lgb.basic._data_from_narwhals(
+        data=df,
+        feature_name="auto",
+        categorical_feature="auto",
+        pandas_categorical=None,
+    )[0]
+    # numpy integers can't hold missing values, so pandas gets float32 codes
+    assert encoded.dtypes.tolist() == [np.float32, np.float32, np.float32]
+    for col in ("few", "many", "ordered"):
+        assert encoded[col].iloc[:2].tolist() == [0.0, 1.0]
+        assert np.isnan(encoded[col].iloc[-1])

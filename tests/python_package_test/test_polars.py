@@ -693,3 +693,23 @@ def test_polars_unsupported_dtypes(dtype, values):
 
     with pytest.raises(ValueError, match="DataFrame dtypes must be int, float, bool, categorical or enum"):
         lgb.Dataset(df, label=y).construct()
+
+
+def test_categorical_codes_are_small_integers():
+    many = [f"c{i}" for i in range(300)]
+    df = pl.DataFrame(
+        {
+            "few": pl.Series(["a", "b"] * 150 + [None], dtype=_UNORDERED_CATEGORICAL),
+            "many": pl.Series(many + [None], dtype=_UNORDERED_CATEGORICAL),
+            "ordered": pl.Series(["a", "b"] * 150 + [None], dtype=pl.Enum(categories=["a", "b"])),
+        }
+    )
+    encoded = lgb.basic._data_from_narwhals(
+        data=df,
+        feature_name="auto",
+        categorical_feature="auto",
+        pandas_categorical=None,
+    )[0]
+    assert dict(encoded.schema) == {"few": pl.Int8, "many": pl.Int16, "ordered": pl.Int8}
+    for col in ("few", "many", "ordered"):
+        assert encoded[col].gather([0, 1, 300]).to_list() == [0, 1, None]

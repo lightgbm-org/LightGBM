@@ -799,3 +799,25 @@ def test_arrow_unsupported_dtypes(dtype, values):
 
     with pytest.raises(ValueError, match="DataFrame dtypes must be int, float, bool, categorical or enum"):
         lgb.Dataset(df, label=y).construct()
+
+
+def test_categorical_codes_are_small_integers():
+    many = [f"c{i}" for i in range(300)]
+    table = pa.table(
+        {
+            "few": generate_arrow_dict_array(["a", "b"] * 150 + [None], categories=["a", "b"]),
+            "many": generate_arrow_dict_array(many + [None], categories=many),
+            "ordered": generate_arrow_dict_array(["a", "b"] * 150 + [None], categories=["a", "b"], ordered=True),
+        }
+    )
+    encoded = lgb.basic._data_from_narwhals(
+        data=table,
+        feature_name="auto",
+        categorical_feature="auto",
+        pandas_categorical=None,
+    )[0]
+    assert encoded.schema.field("few").type == pa.int8()
+    assert encoded.schema.field("many").type == pa.int16()
+    assert encoded.schema.field("ordered").type == pa.int8()
+    for col in ("few", "many", "ordered"):
+        assert encoded[col].take([0, 1, 300]).to_pylist() == [0, 1, None]
