@@ -83,6 +83,12 @@ class DatasetLoader {
    */
   void CheckCategoricalFeatureNumBin(const std::vector<std::unique_ptr<BinMapper>>& bin_mappers, const int max_bin, const std::vector<int>& max_bin_by_feature) const;
 
+  /*! \brief Map parser feature index to Dataset feature index; metadata columns return NO_SPECIFIC */
+  int ParserIndexToDatasetFeature(int parser_col) const;
+
+  /*! \brief Remove weight and group columns from a Dataset's feature space */
+  void DropMetadataColumnsFromDataset(Dataset* dataset);
+
   const Config& config_;
   /*! \brief Random generator*/
   Random random_;

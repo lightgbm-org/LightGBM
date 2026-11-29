@@ -1568,6 +1568,93 @@ def test_feature_name_with_non_ascii(rng, tmp_path):
     assert feature_names == gbm2.feature_name()
 
 
+@pytest.mark.parametrize("two_round", [False, True])
+def test_text_dataset_weight_column_is_excluded_from_features(tmp_path, two_round):
+    # regression test for https://github.com/lightgbm-org/LightGBM/issues/6856
+    rng = np.random.RandomState(42)
+    n_samples = 80
+    X = rng.normal(size=(n_samples, 5))
+    y = rng.normal(size=n_samples)
+    w = np.full(n_samples, 0.456)
+    csv_path = tmp_path / "data.csv"
+    lines = ["feat_0,feat_1,feat_2,feat_3,feat_4,y,w"]
+    for i in range(n_samples):
+        row = [f"{X[i, j]}" for j in range(5)] + [f"{y[i]}", f"{w[i]}"]
+        lines.append(",".join(row))
+    csv_path.write_text("\n".join(lines) + "\n")
+
+    dtrain = lgb.Dataset(
+        str(csv_path),
+        params={
+            "header": True,
+            "label_column": "name:y",
+            "weight_column": "name:w",
+            "two_round": two_round,
+            "min_data_in_leaf": 5,
+            "verbose": -1,
+        },
+    )
+    dtrain.construct()
+
+    assert dtrain.num_feature() == 5
+    assert dtrain.get_feature_name() == ["feat_0", "feat_1", "feat_2", "feat_3", "feat_4"]
+    np.testing.assert_allclose(dtrain.get_weight(), w)
+
+    booster = lgb.train(
+        {"objective": "regression", "verbose": -1, "num_leaves": 7, "min_data_in_leaf": 5, "seed": 0},
+        dtrain,
+        num_boost_round=3,
+    )
+    assert booster.num_feature() == 5
+    assert booster.feature_name() == ["feat_0", "feat_1", "feat_2", "feat_3", "feat_4"]
+    assert booster.predict(X).shape == (n_samples,)
+    with pytest.raises(
+        lgb.basic.LightGBMError,
+        match=r"The number of features in data \(6\) is not the same as it was in training data \(5\)",
+    ):
+        booster.predict(np.hstack([X, w.reshape(-1, 1)]))
+
+
+def test_text_dataset_weight_column_in_middle_is_excluded_from_features(tmp_path):
+    # columns are: label, feature_0, weight, feature_1
+    lines = [
+        "1\t0.2\t10\t0.1",
+        "0\t0.5\t20\t0.9",
+        "1\t0.3\t30\t0.2",
+        "0\t0.4\t40\t0.7",
+        "1\t0.1\t50\t0.4",
+        "0\t0.6\t60\t0.8",
+        "1\t0.7\t70\t0.3",
+        "0\t0.8\t80\t0.5",
+    ]
+    data_path = tmp_path / "train_with_weight.tsv"
+    data_path.write_text("\n".join(lines) + "\n")
+
+    dtrain = lgb.Dataset(
+        str(data_path),
+        params={"label_column": 0, "weight_column": 1, "min_data_in_leaf": 1, "verbose": -1},
+    )
+    dtrain.construct()
+
+    assert dtrain.num_feature() == 2
+    assert dtrain.get_feature_name() == ["Column_0", "Column_2"]
+    np.testing.assert_allclose(dtrain.get_weight(), [10, 20, 30, 40, 50, 60, 70, 80])
+
+    booster = lgb.train(
+        {"objective": "binary", "verbose": -1, "num_leaves": 2, "min_data_in_leaf": 1, "seed": 0},
+        dtrain,
+        num_boost_round=3,
+    )
+    assert booster.num_feature() == 2
+    preds = booster.predict(np.array([[0.2, 0.1], [0.5, 0.9]], dtype=np.float64))
+    assert preds.shape == (2,)
+    with pytest.raises(
+        lgb.basic.LightGBMError,
+        match=r"The number of features in data \(3\) is not the same as it was in training data \(2\)",
+    ):
+        booster.predict(np.array([[0.2, 10.0, 0.1], [0.5, 20.0, 0.9]], dtype=np.float64))
+
+
 def test_parameters_are_loaded_from_model_file(tmp_path, capsys, rng):
     X = np.hstack(
         [

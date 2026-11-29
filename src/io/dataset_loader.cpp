@@ -1262,6 +1262,8 @@ void DatasetLoader::ConstructBinMappersFromTextData(int rank, int num_machines,
   dataset->Construct(&bin_mappers, dataset->num_total_features_, forced_bin_bounds, Common::Vector2Ptr<int>(&sample_indices).data(),
                      Common::Vector2Ptr<double>(&sample_values).data(),
                      Common::VectorSize<int>(sample_indices).data(), static_cast<int>(sample_indices.size()), sample_data.size(), config_);
+  // weight_column / group_column are metadata (like label_column) and must not remain in the feature space
+  DropMetadataColumnsFromDataset(dataset);
   if (dataset->has_raw()) {
     dataset->ResizeRaw(static_cast<int>(sample_data.size()));
   }
@@ -1296,10 +1298,18 @@ void DatasetLoader::ExtractFeaturesFromMemory(std::vector<std::string>* text_dat
       std::vector<bool> is_feature_added(dataset->num_features_, false);
       // push data
       for (auto& inner_data : oneline_features) {
-        if (inner_data.first >= dataset->num_total_features_) {
+        if (inner_data.first == weight_idx_) {
+          dataset->metadata_.SetWeightAt(i, static_cast<label_t>(inner_data.second));
+          continue;
+        } else if (inner_data.first == group_idx_) {
+          dataset->metadata_.SetQueryAt(i, static_cast<data_size_t>(inner_data.second));
           continue;
         }
-        int feature_idx = dataset->used_feature_map_[inner_data.first];
+        const int local_feature_idx = ParserIndexToDatasetFeature(inner_data.first);
+        if (local_feature_idx < 0 || local_feature_idx >= dataset->num_total_features_) {
+          continue;
+        }
+        int feature_idx = dataset->used_feature_map_[local_feature_idx];
         if (feature_idx >= 0) {
           is_feature_added[feature_idx] = true;
           // if is used feature
@@ -1308,12 +1318,6 @@ void DatasetLoader::ExtractFeaturesFromMemory(std::vector<std::string>* text_dat
           dataset->feature_groups_[group]->PushData(tid, sub_feature, i, inner_data.second);
           if (dataset->has_raw()) {
             feature_row[feature_idx] = static_cast<float>(inner_data.second);
-          }
-        } else {
-          if (inner_data.first == weight_idx_) {
-            dataset->metadata_.SetWeightAt(i, static_cast<label_t>(inner_data.second));
-          } else if (inner_data.first == group_idx_) {
-            dataset->metadata_.SetQueryAt(i, static_cast<data_size_t>(inner_data.second));
           }
         }
       }
@@ -1355,10 +1359,18 @@ void DatasetLoader::ExtractFeaturesFromMemory(std::vector<std::string>* text_dat
       // push data
       std::vector<bool> is_feature_added(dataset->num_features_, false);
       for (auto& inner_data : oneline_features) {
-        if (inner_data.first >= dataset->num_total_features_) {
+        if (inner_data.first == weight_idx_) {
+          dataset->metadata_.SetWeightAt(i, static_cast<label_t>(inner_data.second));
+          continue;
+        } else if (inner_data.first == group_idx_) {
+          dataset->metadata_.SetQueryAt(i, static_cast<data_size_t>(inner_data.second));
           continue;
         }
-        int feature_idx = dataset->used_feature_map_[inner_data.first];
+        const int local_feature_idx = ParserIndexToDatasetFeature(inner_data.first);
+        if (local_feature_idx < 0 || local_feature_idx >= dataset->num_total_features_) {
+          continue;
+        }
+        int feature_idx = dataset->used_feature_map_[local_feature_idx];
         if (feature_idx >= 0) {
           is_feature_added[feature_idx] = true;
           // if is used feature
@@ -1367,12 +1379,6 @@ void DatasetLoader::ExtractFeaturesFromMemory(std::vector<std::string>* text_dat
           dataset->feature_groups_[group]->PushData(tid, sub_feature, i, inner_data.second);
           if (dataset->has_raw()) {
             feature_row[feature_idx] = static_cast<float>(inner_data.second);
-          }
-        } else {
-          if (inner_data.first == weight_idx_) {
-            dataset->metadata_.SetWeightAt(i, static_cast<label_t>(inner_data.second));
-          } else if (inner_data.first == group_idx_) {
-            dataset->metadata_.SetQueryAt(i, static_cast<data_size_t>(inner_data.second));
           }
         }
       }
@@ -1430,10 +1436,18 @@ void DatasetLoader::ExtractFeaturesFromFile(const char* filename, const Parser* 
       std::vector<bool> is_feature_added(dataset->num_features_, false);
       // push data
       for (auto& inner_data : oneline_features) {
-        if (inner_data.first >= dataset->num_total_features_) {
+        if (inner_data.first == weight_idx_) {
+          dataset->metadata_.SetWeightAt(start_idx + i, static_cast<label_t>(inner_data.second));
+          continue;
+        } else if (inner_data.first == group_idx_) {
+          dataset->metadata_.SetQueryAt(start_idx + i, static_cast<data_size_t>(inner_data.second));
           continue;
         }
-        int feature_idx = dataset->used_feature_map_[inner_data.first];
+        const int local_feature_idx = ParserIndexToDatasetFeature(inner_data.first);
+        if (local_feature_idx < 0 || local_feature_idx >= dataset->num_total_features_) {
+          continue;
+        }
+        int feature_idx = dataset->used_feature_map_[local_feature_idx];
         if (feature_idx >= 0) {
           is_feature_added[feature_idx] = true;
           // if is used feature
@@ -1442,12 +1456,6 @@ void DatasetLoader::ExtractFeaturesFromFile(const char* filename, const Parser* 
           dataset->feature_groups_[group]->PushData(tid, sub_feature, start_idx + i, inner_data.second);
           if (dataset->has_raw()) {
             feature_row[feature_idx] = static_cast<float>(inner_data.second);
-          }
-        } else {
-          if (inner_data.first == weight_idx_) {
-            dataset->metadata_.SetWeightAt(start_idx + i, static_cast<label_t>(inner_data.second));
-          } else if (inner_data.first == group_idx_) {
-            dataset->metadata_.SetQueryAt(start_idx + i, static_cast<data_size_t>(inner_data.second));
           }
         }
       }
@@ -1542,6 +1550,67 @@ std::vector<std::vector<double>> DatasetLoader::GetForcedBins(std::string forced
     }
   }
   return forced_bins;
+}
+
+int DatasetLoader::ParserIndexToDatasetFeature(int parser_col) const {
+  if (parser_col == weight_idx_ || parser_col == group_idx_) {
+    return NO_SPECIFIC;
+  }
+  int idx = parser_col;
+  if (weight_idx_ >= 0 && parser_col > weight_idx_) {
+    --idx;
+  }
+  if (group_idx_ >= 0 && parser_col > group_idx_) {
+    --idx;
+  }
+  return idx;
+}
+
+void DatasetLoader::DropMetadataColumnsFromDataset(Dataset* dataset) {
+  if (weight_idx_ < 0 && group_idx_ < 0) {
+    return;
+  }
+  const int raw_num_total_features = dataset->num_total_features_;
+  std::vector<int> raw_to_local(raw_num_total_features, -1);
+  std::vector<std::string> local_feature_names;
+  std::vector<int> local_used_feature_map;
+  std::vector<std::vector<double>> local_forced_bin_bounds;
+  std::vector<int32_t> local_max_bin_by_feature;
+  local_feature_names.reserve(raw_num_total_features);
+  local_used_feature_map.reserve(raw_num_total_features);
+  const bool has_forced_bins = !dataset->forced_bin_bounds_.empty();
+  const bool has_max_bin_by_feature = !dataset->max_bin_by_feature_.empty();
+  int local_idx = 0;
+  for (int raw_idx = 0; raw_idx < raw_num_total_features; ++raw_idx) {
+    if (raw_idx == weight_idx_ || raw_idx == group_idx_) {
+      continue;
+    }
+    raw_to_local[raw_idx] = local_idx;
+    local_feature_names.push_back(dataset->feature_names_[raw_idx]);
+    local_used_feature_map.push_back(dataset->used_feature_map_[raw_idx]);
+    if (has_forced_bins) {
+      local_forced_bin_bounds.push_back(dataset->forced_bin_bounds_[raw_idx]);
+    }
+    if (has_max_bin_by_feature) {
+      local_max_bin_by_feature.push_back(dataset->max_bin_by_feature_[raw_idx]);
+    }
+    ++local_idx;
+  }
+  for (int i = 0; i < dataset->num_features_; ++i) {
+    const int raw_idx = dataset->real_feature_idx_[i];
+    CHECK(raw_idx >= 0 && raw_idx < raw_num_total_features);
+    CHECK_GE(raw_to_local[raw_idx], 0);
+    dataset->real_feature_idx_[i] = raw_to_local[raw_idx];
+  }
+  dataset->num_total_features_ = local_idx;
+  dataset->used_feature_map_ = std::move(local_used_feature_map);
+  if (has_forced_bins) {
+    dataset->forced_bin_bounds_ = std::move(local_forced_bin_bounds);
+  }
+  if (has_max_bin_by_feature) {
+    dataset->max_bin_by_feature_ = std::move(local_max_bin_by_feature);
+  }
+  dataset->set_feature_names(local_feature_names);
 }
 
 void DatasetLoader::CheckCategoricalFeatureNumBin(
