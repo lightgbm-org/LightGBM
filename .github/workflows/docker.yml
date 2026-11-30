@@ -23,7 +23,7 @@ permissions:
 #
 #   * pull requests: GitHub's test merge commit of the PR into its base branch (refs/pull/{n}/merge).
 #                    This matches what 'actions/checkout' checks out, and doesn't depend on the state
-#                    of any branches in the fork the PR came from.
+#                    of any branches in the repo the PR came from.
 #   * everything else: the triggering commit
 #
 env:
