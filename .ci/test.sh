@@ -310,6 +310,10 @@ fi
 cmake --build build --target _lightgbm lightgbm -j4 || exit 1
 
 sh ./build-python.sh install --precompile || exit 1
+if [[ ! -f ./lightgbm || ! -x ./lightgbm ]]; then
+    echo "Expected ./lightgbm to be executable after Python package installation" >&2
+    exit 1
+fi
 
 # This MPI skip can be removed when those jobs do not use conda.
 # ref: https://github.com/lightgbm-org/LightGBM/issues/7355#issuecomment-5578260518
@@ -325,6 +329,11 @@ python ./.ci/test-imports.py
 
 echo "running tests"
 ./.ci/check-abi.sh "${SITE_PACKAGES}"/lightgbm/lib/lib_lightgbm.*
+# The CLI tests launch socket workers directly. MPI needs an MPI launcher,
+# and the CUDA tree learner supports a single machine.
+if [[ $TASK == "mpi" || $TASK == "cuda" ]]; then
+    PYTEST_ARGS+=(--ignore=./tests/distributed_tests/test_cli.py)
+fi
 pytest "${PYTEST_ARGS[@]}" ./tests || exit 1
 
 if [[ $TASK == "regular" ]]; then

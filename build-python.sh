@@ -198,9 +198,12 @@ fi
 # create a new directory that just contains the files needed
 # to build the Python-package
 create_isolated_source_dir() {
+    # A source build puts the CLI executable at ./lightgbm.
+    if test -d ./lightgbm; then
+        rm -rf ./lightgbm
+    fi
     rm -rf \
         ./lightgbm-python \
-        ./lightgbm \
         ./python-package/build \
         ./python-package/build_cpp \
         ./python-package/compile \
