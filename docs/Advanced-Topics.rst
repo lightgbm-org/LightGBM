@@ -16,17 +16,37 @@ Categorical Feature Support
 ---------------------------
 
 -  LightGBM offers good accuracy with integer-encoded categorical features. LightGBM applies
-   `Fisher (1958) <https://www.tandfonline.com/doi/abs/10.1080/01621459.1958.10501479>`_
+   `Fisher (1958) <https://www.jstor.org/stable/2281952>`_
    to find the optimal split over categories as
    `described here <./Features.rst#optimal-split-for-categorical-features>`_. This often performs better than one-hot encoding.
 
 -  Use ``categorical_feature`` to specify the categorical features.
    Refer to the parameter ``categorical_feature`` in `Parameters <./Parameters.rst#categorical_feature>`__.
 
--  Categorical features will be cast to ``int32`` (integer codes will be extracted from pandas categoricals in the Python-package) so they must be encoded as non-negative integers (negative values will be treated as missing)
+-  Categorical features will be cast to ``int32`` (integer codes will be extracted from categorical or enum dtypes in the Python-package) so they must be encoded as non-negative integers (negative values will be treated as missing)
    less than ``Int32.MaxValue`` (2147483647).
    It is best to use a contiguous range of integers started from zero.
    Floating point numbers in categorical features will be rounded towards 0.
+
+-  For dataframe inputs with categorical or enum dtypes, LightGBM will
+   align categories to those observed during training before converting them to integer values.
+   This ensures consistent encoding between training and prediction without additional preprocessing.
+
+-  With ``categorical_feature="auto"`` (the default), LightGBM auto-detects **unordered**
+   categorical columns of a dataframe input and treats them as categorical features. Ordered
+   categoricals are instead treated as ordinal numeric features (standard ``value < threshold``
+   splits on the integer codes), since a declared order between categories matches numeric-split
+   semantics better than partition-based categorical splits. Pass the column name explicitly via
+   ``categorical_feature=["col"]`` to force categorical handling of an ordered column. The
+   "ordered" check is normalized across dataframe backends via
+   `narwhals.is_ordered_categorical <https://narwhals-dev.github.io/narwhals/api-reference/narwhals/#is_ordered_categorical>`__:
+
+   -  **pandas**: ``Categorical(ordered=False)`` → categorical; ``ordered=True`` → numeric.
+   -  **polars**: ``Categorical(...)`` → categorical (or numeric on polars < 2.0 when constructed
+      with the now-removed ``ordering="physical"`` argument); ``Enum([...])`` → numeric.
+   -  **pyarrow**: ``dictionary(..., ordered=False)`` → categorical; ``ordered=True`` → numeric.
+
+-  At ``predict()`` time, categories not seen during training will be treated as missing values.
 
 -  Use ``min_data_per_group``, ``cat_smooth`` to deal with over-fitting (when ``#data`` is small or ``#category`` is large).
 
@@ -46,7 +66,7 @@ LambdaRank
 Cost Efficient Gradient Boosting
 --------------------------------
 
-`Cost Efficient Gradient Boosting <https://papers.nips.cc/paper/6753-cost-efficient-gradient-boosting.pdf>`_ (CEGB)  makes it possible to penalise boosting based on the cost of obtaining feature values.
+`Cost Efficient Gradient Boosting <https://proceedings.neurips.cc/paper/2017/hash/4fac9ba115140ac4f1c22da82aa0bc7f-Abstract.html>`_ (CEGB)  makes it possible to penalise boosting based on the cost of obtaining feature values.
 CEGB penalises learning in the following ways:
 
 - Each time a tree is split, a penalty of ``cegb_penalty_split`` is applied.
@@ -112,4 +132,4 @@ Currently, implemented is an approach to model position bias by using an idea of
 During the training, the compound scoring function ``s(x, pos)`` is fit with a standard ranking algorithm (e.g., LambdaMART) which boils down to jointly learning the relevance component ``f(x)`` (it is later returned as an unbiased model) and the position factors ``g(pos)`` that help better explain the observed (biased) labels.
 Similar score decomposition ideas have previously been applied for classification & pointwise ranking tasks with assumptions of binary labels and binary relevance (a.k.a. "two-tower" models, refer to the papers: `Towards Disentangling Relevance and Bias in Unbiased Learning to Rank <https://arxiv.org/abs/2212.13937>`_, `PAL: a position-bias aware learning framework for CTR prediction in live recommender systems <https://dl.acm.org/doi/10.1145/3298689.3347033>`_, `A General Framework for Debiasing in CTR Prediction <https://arxiv.org/abs/2112.02767>`_).
 In LightGBM, we adapt this idea to general pairwise Lerarning-to-Rank with arbitrary ordinal relevance labels.
-Besides, GAMs have been used in the context of explainable ML (`Accurate Intelligible Models with Pairwise Interactions <https://www.cs.cornell.edu/~yinlou/papers/lou-kdd13.pdf>`_) to linearly decompose the contribution of each feature (and possibly their pairwise interactions) to the overall score, for subsequent analysis and interpretation of their effects in the trained models.
+Besides, GAMs have been used in the context of explainable ML (`Accurate Intelligible Models with Pairwise Interactions <https://www.cs.cornell.edu/~yinlou/projects/gam/>`_) to linearly decompose the contribution of each feature (and possibly their pairwise interactions) to the overall score, for subsequent analysis and interpretation of their effects in the trained models.

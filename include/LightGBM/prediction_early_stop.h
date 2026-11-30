@@ -1,9 +1,10 @@
 /*!
- * Copyright (c) 2017 Microsoft Corporation. All rights reserved.
+ * Copyright (c) 2017-2026 Microsoft Corporation. All rights reserved.
+ * Copyright (c) 2017-2026 The LightGBM developers. All rights reserved.
  * Licensed under the MIT License. See LICENSE file in the project root for license information.
  */
-#ifndef LIGHTGBM_PREDICTION_EARLY_STOP_H_
-#define LIGHTGBM_PREDICTION_EARLY_STOP_H_
+#ifndef LIGHTGBM_INCLUDE_LIGHTGBM_PREDICTION_EARLY_STOP_H_
+#define LIGHTGBM_INCLUDE_LIGHTGBM_PREDICTION_EARLY_STOP_H_
 
 #include <LightGBM/export.h>
 
@@ -28,9 +29,9 @@ struct PredictionEarlyStopConfig {
 };
 
 /// Create an early stopping algorithm of type `type`, with given round_period and margin threshold
-LIGHTGBM_EXPORT PredictionEarlyStopInstance CreatePredictionEarlyStopInstance(const std::string& type,
+PredictionEarlyStopInstance CreatePredictionEarlyStopInstance(const std::string& type,
                                                                               const PredictionEarlyStopConfig& config);
 
 }   // namespace LightGBM
 
-#endif  // LIGHTGBM_PREDICTION_EARLY_STOP_H_
+#endif  // LIGHTGBM_INCLUDE_LIGHTGBM_PREDICTION_EARLY_STOP_H_

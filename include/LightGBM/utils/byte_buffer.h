@@ -1,9 +1,10 @@
 /*!
- * Copyright (c) 2022 Microsoft Corporation. All rights reserved.
+ * Copyright (c) 2022-2026 Microsoft Corporation. All rights reserved.
+ * Copyright (c) 2022-2026 The LightGBM developers. All rights reserved.
  * Licensed under the MIT License. See LICENSE file in the project root for license information.
  */
-#ifndef LIGHTGBM_UTILS_BYTE_BUFFER_H_
-#define LIGHTGBM_UTILS_BYTE_BUFFER_H_
+#ifndef LIGHTGBM_INCLUDE_LIGHTGBM_UTILS_BYTE_BUFFER_H_
+#define LIGHTGBM_INCLUDE_LIGHTGBM_UTILS_BYTE_BUFFER_H_
 
 #include <LightGBM/export.h>
 #include <LightGBM/utils/binary_writer.h>
@@ -37,19 +38,19 @@ struct ByteBuffer final : public BinaryWriter {
     return bytes;
   }
 
-  LIGHTGBM_EXPORT void Reserve(size_t capacity) {
+  void Reserve(size_t capacity) {
     buffer_.reserve(capacity);
   }
 
-  LIGHTGBM_EXPORT size_t GetSize() {
+  size_t GetSize() const {
     return buffer_.size();
   }
 
-  LIGHTGBM_EXPORT char GetAt(size_t index) {
+  char GetAt(size_t index) const {
     return buffer_.at(index);
   }
 
-  LIGHTGBM_EXPORT char* Data() {
+  char* Data() {
     return buffer_.data();
   }
 
@@ -59,4 +60,4 @@ struct ByteBuffer final : public BinaryWriter {
 
 }  // namespace LightGBM
 
-#endif   // LightGBM_UTILS_BYTE_BUFFER_H_
+#endif   // LIGHTGBM_INCLUDE_LIGHTGBM_UTILS_BYTE_BUFFER_H_

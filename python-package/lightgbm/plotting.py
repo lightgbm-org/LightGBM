@@ -6,10 +6,13 @@ from copy import deepcopy
 from io import BytesIO
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple, Union
 
+import narwhals as nw
+import narwhals.dependencies as nwd
+import narwhals.typing as nwt
 import numpy as np
 
-from .basic import Booster, _data_from_pandas, _is_zero, _log_warning, _MissingType
-from .compat import GRAPHVIZ_INSTALLED, MATPLOTLIB_INSTALLED, pd_DataFrame
+from .basic import Booster, _data_from_narwhals, _is_zero, _log_warning, _MissingType, _pandas_df_to_numpy
+from .compat import pd_DataFrame
 from .sklearn import LGBMModel
 
 __all__ = [
@@ -102,11 +105,11 @@ def plot_importance(
     -------
     ax : matplotlib.axes.Axes
         The plot with model's feature importances.
-    """
-    if MATPLOTLIB_INSTALLED:
-        import matplotlib.pyplot as plt
-    else:
-        raise ImportError("You must install matplotlib and restart your session to plot importance.")
+    """  # noqa: DOC105
+    try:
+        import matplotlib.pyplot as plt  # noqa: PLC0415
+    except ImportError as err:
+        raise ImportError("You must install matplotlib and restart your session to plot importance.") from err
 
     if isinstance(booster, LGBMModel):
         if importance_type == "auto":
@@ -124,12 +127,17 @@ def plot_importance(
     if not len(importance):
         raise ValueError("Booster's feature_importance is empty.")
 
-    tuples = sorted(zip(feature_name, importance), key=lambda x: x[1])
+    tuples = sorted(zip(feature_name, importance, strict=True), key=lambda x: x[1])
     if ignore_zero:
         tuples = [x for x in tuples if x[1] > 0]
     if max_num_features is not None and max_num_features > 0:
         tuples = tuples[-max_num_features:]
-    labels, values = zip(*tuples)
+    if not tuples:
+        raise ValueError(
+            "No non-zero feature importances found. The model may have no splits. "
+            "Use ignore_zero=False to show all features."
+        )
+    labels, values = zip(*tuples, strict=True)
 
     if ax is None:
         if figsize is not None:
@@ -139,8 +147,8 @@ def plot_importance(
     ylocs = np.arange(len(values))
     ax.barh(ylocs, values, align="center", height=height, **kwargs)
 
-    for x, y in zip(values, ylocs):
-        ax.text(x + 1, y, _float2str(x, precision) if importance_type == "gain" else x, va="center")
+    for x, y in zip(values, ylocs, strict=True):
+        ax.text(x + 1, float(y), _float2str(x, precision) if importance_type == "gain" else x, va="center")
 
     ax.set_yticks(ylocs)
     ax.set_yticklabels(labels)
@@ -233,12 +241,14 @@ def plot_split_value_histogram(
     -------
     ax : matplotlib.axes.Axes
         The plot with specified model's feature split value histogram.
-    """
-    if MATPLOTLIB_INSTALLED:
-        import matplotlib.pyplot as plt
-        from matplotlib.ticker import MaxNLocator
-    else:
-        raise ImportError("You must install matplotlib and restart your session to plot split value histogram.")
+    """  # noqa: DOC105
+    try:
+        import matplotlib.pyplot as plt  # noqa: PLC0415
+        from matplotlib.ticker import MaxNLocator  # noqa: PLC0415
+    except ImportError as err:
+        raise ImportError(
+            "You must install matplotlib and restart your session to plot split value histogram."
+        ) from err
 
     if isinstance(booster, LGBMModel):
         booster = booster.booster_
@@ -340,11 +350,11 @@ def plot_metric(
     -------
     ax : matplotlib.axes.Axes
         The plot with metric's history over the training.
-    """
-    if MATPLOTLIB_INSTALLED:
-        import matplotlib.pyplot as plt
-    else:
-        raise ImportError("You must install matplotlib and restart your session to plot metric.")
+    """  # noqa: DOC105
+    try:
+        import matplotlib.pyplot as plt  # noqa: PLC0415
+    except ImportError as err:
+        raise ImportError("You must install matplotlib and restart your session to plot metric.") from err
 
     if isinstance(booster, LGBMModel):
         eval_results = deepcopy(booster.evals_result_)
@@ -425,6 +435,7 @@ def plot_metric(
 
 
 def _determine_direction_for_numeric_split(
+    *,
     fval: float,
     threshold: float,
     missing_type_str: str,
@@ -450,13 +461,14 @@ def _determine_direction_for_categorical_split(fval: float, thresholds: str) -> 
 
 
 def _to_graphviz(
+    *,
     tree_info: Dict[str, Any],
     show_info: List[str],
     feature_names: Union[List[str], None],
     precision: Optional[int],
     orientation: str,
     constraints: Optional[List[int]],
-    example_case: Optional[Union[np.ndarray, pd_DataFrame]],
+    example_case: Optional[np.ndarray],
     max_category_values: int,
     **kwargs: Any,
 ) -> Any:
@@ -465,10 +477,10 @@ def _to_graphviz(
     See:
       - https://graphviz.readthedocs.io/en/stable/api.html#digraph
     """
-    if GRAPHVIZ_INSTALLED:
-        from graphviz import Digraph
-    else:
-        raise ImportError("You must install graphviz and restart your session to plot tree.")
+    try:
+        from graphviz import Digraph  # noqa: PLC0415
+    except ImportError as err:
+        raise ImportError("You must install graphviz and restart your session to plot tree.") from err
 
     def add(
         root: Dict[str, Any], total_count: int, parent: Optional[str], decision: Optional[str], highlight: bool
@@ -617,7 +629,7 @@ def create_tree_digraph(
     show_info: Optional[List[str]] = None,
     precision: Optional[int] = 3,
     orientation: str = "horizontal",
-    example_case: Optional[Union[np.ndarray, pd_DataFrame]] = None,
+    example_case: Optional[Union[np.ndarray, nwt.IntoDataFrame]] = None,
     max_category_values: int = 10,
     **kwargs: Any,
 ) -> Any:
@@ -659,7 +671,7 @@ def create_tree_digraph(
     orientation : str, optional (default='horizontal')
         Orientation of the tree.
         Can be 'horizontal' or 'vertical'.
-    example_case : numpy 2-D array, pandas DataFrame or None, optional (default=None)
+    example_case : numpy 2-D array, Narwhals-supported DataFrame (e.g. pandas, polars, pyarrow) or None, optional (default=None)
         Single row with the same structure as the training data.
         If not None, the plot will highlight the path that sample takes through the tree.
 
@@ -691,7 +703,7 @@ def create_tree_digraph(
     -------
     graph : graphviz.Digraph
         The digraph representation of specified tree.
-    """
+    """  # noqa: DOC105
     if isinstance(booster, LGBMModel):
         booster = booster.booster_
     elif not isinstance(booster, Booster):
@@ -711,18 +723,26 @@ def create_tree_digraph(
         show_info = []
 
     if example_case is not None:
-        if not isinstance(example_case, (np.ndarray, pd_DataFrame)) or example_case.ndim != 2:
-            raise ValueError("example_case must be a numpy 2-D array or a pandas DataFrame")
-        if example_case.shape[0] != 1:
+        if isinstance(example_case, np.ndarray) and example_case.ndim == 2:
+            n_rows = example_case.shape[0]
+        elif nwd.is_into_dataframe(example_case):
+            n_rows = nw.from_native(example_case).shape[0]
+        else:
+            raise ValueError("example_case must be a numpy 2-D array or a Narwhals-supported DataFrame")
+        if n_rows != 1:
             raise ValueError("example_case must have a single row.")
-        if isinstance(example_case, pd_DataFrame):
-            example_case = _data_from_pandas(
+        if not isinstance(example_case, np.ndarray):
+            data = _data_from_narwhals(
                 data=example_case,
                 feature_name="auto",
                 categorical_feature="auto",
                 pandas_categorical=booster.pandas_categorical,
             )[0]
-        example_case = example_case[0]
+            if isinstance(data, pd_DataFrame):
+                example_case = _pandas_df_to_numpy(data)
+            else:
+                example_case = nw.from_native(data).to_numpy()
+        example_case = np.asarray(example_case[0])
 
     return _to_graphviz(
         tree_info=tree_info,
@@ -746,7 +766,7 @@ def plot_tree(
     show_info: Optional[List[str]] = None,
     precision: Optional[int] = 3,
     orientation: str = "horizontal",
-    example_case: Optional[Union[np.ndarray, pd_DataFrame]] = None,
+    example_case: Optional[Union[np.ndarray, nwt.IntoDataFrame]] = None,
     **kwargs: Any,
 ) -> Any:
     """Plot specified tree.
@@ -794,7 +814,7 @@ def plot_tree(
     orientation : str, optional (default='horizontal')
         Orientation of the tree.
         Can be 'horizontal' or 'vertical'.
-    example_case : numpy 2-D array, pandas DataFrame or None, optional (default=None)
+    example_case : numpy 2-D array, Narwhals-supported DataFrame (e.g. pandas, polars, pyarrow) or None, optional (default=None)
         Single row with the same structure as the training data.
         If not None, the plot will highlight the path that sample takes through the tree.
 
@@ -808,12 +828,12 @@ def plot_tree(
     -------
     ax : matplotlib.axes.Axes
         The plot with single tree.
-    """
-    if MATPLOTLIB_INSTALLED:
-        import matplotlib.image
-        import matplotlib.pyplot as plt
-    else:
-        raise ImportError("You must install matplotlib and restart your session to plot tree.")
+    """  # noqa: DOC105
+    try:
+        import matplotlib.image  # noqa: PLC0415
+        import matplotlib.pyplot as plt  # noqa: PLC0415
+    except ImportError as err:
+        raise ImportError("You must install matplotlib and restart your session to plot tree.") from err
 
     if ax is None:
         if figsize is not None:

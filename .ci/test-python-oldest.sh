@@ -2,27 +2,12 @@
 
 set -e -E -u -o pipefail
 
-# oldest versions of dependencies published after
-# minimum supported Python version's first release,
-# for which there are wheels compatible with the
-# python:{version} image
-#
-# see https://devguide.python.org/versions/
-#
-echo "installing lightgbm's dependencies"
+echo "installing lightgbm and its dependencies"
 pip install \
-  'cffi==1.15.1' \
-  'numpy==1.19.0' \
-  'pandas==1.1.3' \
-  'pyarrow==6.0.1' \
-  'scikit-learn==0.24.2' \
-  'scipy==1.6.0' \
-|| exit 1
-echo "done installing lightgbm's dependencies"
-
-echo "installing lightgbm"
-pip install --no-deps dist/*.whl || exit 1
-echo "done installing lightgbm"
+    --prefer-binary \
+    --upgrade \
+    --constraint ./.ci/pip-envs/requirements-oldest.txt \
+    "$(echo dist/*.whl)[arrow,pandas,polars,scikit-learn]"
 
 echo "installed package versions:"
 pip freeze
@@ -50,6 +35,22 @@ echo ""
 echo "--- sklearn_example.py ---"
 echo ""
 python ./examples/python-guide/sklearn_example.py || exit 1
+echo ""
+
+echo "checking that imports work without any optional dependencies"
+pip uninstall --yes \
+    cffi \
+    dask \
+    distributed \
+    graphviz \
+    joblib \
+    matplotlib \
+    pandas \
+    psutil \
+    pyarrow \
+    scikit-learn
+
+python -c "import lightgbm"
 
 echo ""
 echo "done testing on oldest supported Python version"

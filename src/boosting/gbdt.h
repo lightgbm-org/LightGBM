@@ -1,9 +1,10 @@
 /*!
- * Copyright (c) 2016 Microsoft Corporation. All rights reserved.
+ * Copyright (c) 2016-2026 Microsoft Corporation. All rights reserved.
+ * Copyright (c) 2016-2026 The LightGBM developers. All rights reserved.
  * Licensed under the MIT License. See LICENSE file in the project root for license information.
  */
-#ifndef LIGHTGBM_BOOSTING_GBDT_H_
-#define LIGHTGBM_BOOSTING_GBDT_H_
+#ifndef LIGHTGBM_SRC_BOOSTING_GBDT_H_
+#define LIGHTGBM_SRC_BOOSTING_GBDT_H_
 
 #include <LightGBM/boosting.h>
 #include <LightGBM/objective_function.h>
@@ -84,6 +85,8 @@ class GBDT : public GBDTBase {
       models_.push_back(std::move(new_tree));
     }
     num_iteration_for_pred_ = static_cast<int>(models_.size()) / num_tree_per_iteration_;
+    // the merged trees need RecomputeMaxDepth() before the next pred_contrib
+    models_initialized_ = false;
   }
 
   void ShuffleModels(int start_iter, int end_iter) override {
@@ -512,7 +515,7 @@ class GBDT : public GBDTBase {
   */
   std::string OutputMetric(int iter);
 
-  double BoostFromAverage(int class_id, bool update_scorer);
+  virtual double BoostFromAverage(int class_id, bool update_scorer);
 
   /*!
   * \brief Reset gradient buffers, must be called after sample strategy is reset
@@ -621,4 +624,4 @@ class GBDT : public GBDTBase {
 };
 
 }  // namespace LightGBM
-#endif   // LightGBM_BOOSTING_GBDT_H_
+#endif   // LIGHTGBM_SRC_BOOSTING_GBDT_H_

@@ -1,5 +1,6 @@
 /*!
- * Copyright (c) 2017 Microsoft Corporation. All rights reserved.
+ * Copyright (c) 2017-2026 Microsoft Corporation. All rights reserved.
+ * Copyright (c) 2017-2026 The LightGBM developers. All rights reserved.
  * Licensed under the MIT License. See LICENSE file in the project root for license information.
  */
 
@@ -12,6 +13,7 @@
 
 #include <R_ext/Rdynload.h>
 #include <R_ext/Altrep.h>
+#include <R_ext/Visibility.h>
 
 #ifndef R_NO_REMAP
 #define R_NO_REMAP
@@ -51,7 +53,7 @@ void delete_cpp_char_vec(SEXP R_ptr) {
 }
 
 // Note: MSVC has issues with Altrep classes, so they are disabled for it.
-// See: https://github.com/microsoft/LightGBM/pull/6213#issuecomment-2111025768
+// See: https://github.com/lightgbm-org/LightGBM/pull/6213#issuecomment-2111025768
 #ifdef _MSC_VER
 #  define LGB_NO_ALTREP
 #endif
@@ -94,7 +96,7 @@ const void* get_altrepped_raw_dataptr_or_null(SEXP R_raw) {
   return get_ptr_from_altrepped_raw(R_raw)->data();
 }
 
-void* get_altrepped_raw_dataptr(SEXP R_raw, Rboolean writeable) {
+void* get_altrepped_raw_dataptr(SEXP R_raw, Rboolean writable) {
   return get_ptr_from_altrepped_raw(R_raw)->data();
 }
 
@@ -172,7 +174,7 @@ const void* get_altrepped_vec_dataptr_or_null(SEXP R_vec) {
   return R_ExternalPtrAddr(R_altrep_data1(R_vec));
 }
 
-void* get_altrepped_vec_dataptr(SEXP R_vec, Rboolean writeable) {
+void* get_altrepped_vec_dataptr(SEXP R_vec, Rboolean writable) {
   return R_ExternalPtrAddr(R_altrep_data1(R_vec));
 }
 
@@ -739,8 +741,8 @@ SEXP LGBM_BoosterGetNumFeature_R(SEXP handle) {
 SEXP LGBM_BoosterUpdateOneIter_R(SEXP handle) {
   R_API_BEGIN();
   _AssertBoosterHandleNotNull(handle);
-  int is_finished = 0;
-  CHECK_CALL(LGBM_BoosterUpdateOneIter(R_ExternalPtrAddr(handle), &is_finished));
+  int produced_empty_tree = 0;
+  CHECK_CALL(LGBM_BoosterUpdateOneIter(R_ExternalPtrAddr(handle), &produced_empty_tree));
   return R_NilValue;
   R_API_END();
 }
@@ -751,12 +753,13 @@ SEXP LGBM_BoosterUpdateOneIterCustom_R(SEXP handle,
   SEXP len) {
   R_API_BEGIN();
   _AssertBoosterHandleNotNull(handle);
-  int is_finished = 0;
+  int produced_empty_tree = 0;
   int int_len = Rf_asInteger(len);
   std::unique_ptr<float[]> tgrad(new float[int_len]), thess(new float[int_len]);
   std::copy(REAL(grad), REAL(grad) + int_len, tgrad.get());
   std::copy(REAL(hess), REAL(hess) + int_len, thess.get());
-  CHECK_CALL(LGBM_BoosterUpdateOneIterCustom(R_ExternalPtrAddr(handle), tgrad.get(), thess.get(), &is_finished));
+  CHECK_CALL(LGBM_BoosterUpdateOneIterCustom(R_ExternalPtrAddr(handle), tgrad.get(), thess.get(),
+    &produced_empty_tree));
   return R_NilValue;
   R_API_END();
 }
@@ -1486,7 +1489,24 @@ static const R_CallMethodDef CallEntries[] = {
   {NULL, NULL, 0}
 };
 
-LIGHTGBM_C_EXPORT void R_init_lightgbm(DllInfo *dll);
+/*
+   R_init_lightgbm() is the only symbol the package needs to export.
+
+   See "Controlling Visibility" in "Writing R Extensions", which says:
+
+       A shared object which registers its entry points needs only for have
+       one visible entry point, its initializer
+
+  The Windows-specific branch here is only needed for the CMake-based build,
+  which doesn't re-use lightgbm-win.def.
+*/
+#ifdef _WIN32
+#define LIGHTGBM_R_INIT_EXPORT LIGHTGBM_EXTERN_C __declspec(dllexport)
+#else
+#define LIGHTGBM_R_INIT_EXPORT LIGHTGBM_EXTERN_C attribute_visible
+#endif
+
+LIGHTGBM_R_INIT_EXPORT void R_init_lightgbm(DllInfo *dll);
 
 void R_init_lightgbm(DllInfo *dll) {
   R_registerRoutines(dll, NULL, CallEntries, NULL, NULL);

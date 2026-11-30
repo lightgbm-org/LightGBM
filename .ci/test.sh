@@ -1,6 +1,6 @@
 #!/bin/bash
 
-set -e -E -o -u pipefail
+set -e -E -u -o pipefail
 
 # defaults
 CONDA_ENV="test-env"
@@ -13,9 +13,12 @@ ARCH=$(uname -m)
 
 LGB_VER=$(head -n 1 "${BUILD_DIRECTORY}/VERSION.txt")
 
+# create the artifact upload directory if it doesn't exist yet
+mkdir -p "${BUILD_ARTIFACTSTAGINGDIRECTORY}"
+
 if [[ $OS_NAME == "macos" ]] && [[ $COMPILER == "gcc" ]]; then
-    export CXX=g++-12
-    export CC=gcc-12
+    export CXX=g++-14
+    export CC=gcc-14
 elif [[ $OS_NAME == "linux" ]] && [[ $COMPILER == "clang" ]]; then
     export CXX=clang++
     export CC=clang
@@ -47,6 +50,23 @@ if [[ "${TASK}" == "r-package" ]]; then
     exit 0
 fi
 
+cd "${BUILD_DIRECTORY}"
+
+if [[ $TASK == "swig" ]]; then
+    cmake -B build -S . -DUSE_SWIG=ON
+    cmake --build build -j4 || exit 1
+    ./.ci/check-abi.sh ./lib_lightgbm.*
+    if [[ $OS_NAME == "linux" ]] && [[ $COMPILER == "gcc" ]]; then
+        objdump -T ./lib_lightgbm.so > ./objdump.log || exit 1
+        objdump -T ./lib_lightgbm_swig.so >> ./objdump.log || exit 1
+        ./.ci/check-dynamic-dependencies.sh ./objdump.log || exit 1
+    fi
+    if [[ $PRODUCES_ARTIFACTS == "true" ]]; then
+        cp ./build/lightgbmlib.jar "${BUILD_ARTIFACTSTAGINGDIRECTORY}/lightgbmlib_${OS_NAME}.jar"
+    fi
+    exit 0
+fi
+
 if [[ "$TASK" == "cpp-tests" ]]; then
     cmake_args=(
         -DBUILD_CPP_TEST=ON
@@ -64,9 +84,19 @@ if [[ "$TASK" == "cpp-tests" ]]; then
     exit 0
 fi
 
-# including python=version=[build=*_cp*] to ensure that conda prefers CPython and doesn't fall back to
-# other implementations like pypy
-CONDA_PYTHON_REQUIREMENT="python=${PYTHON_VERSION}[build=*_cp*]"
+# From Python 3.13 onwards, CPython packages on conda-forge have build strings
+# with formats like "*_cp314".
+#
+# Have to be specific here (no trailing wildcard) to avoid unintentionally pulling
+# in free-threaded builds (e.g. "*_cp314t").
+PYTHON_MAJOR_VERSION="${PYTHON_VERSION%%.*}"
+PYTHON_MINOR_VERSION="${PYTHON_VERSION#*.}"
+if (( PYTHON_MAJOR_VERSION > 3 || (PYTHON_MAJOR_VERSION == 3 && PYTHON_MINOR_VERSION > 12) )); then
+    PYTHON_ABI_TAG="cp${PYTHON_VERSION//./}"
+else
+    PYTHON_ABI_TAG="cpython"
+fi
+CONDA_PYTHON_REQUIREMENT="python=${PYTHON_VERSION}[build=*_${PYTHON_ABI_TAG}]"
 
 if [[ $TASK == "if-else" ]]; then
     conda create -q -y -n "${CONDA_ENV}" "${CONDA_PYTHON_REQUIREMENT}" numpy
@@ -82,112 +112,51 @@ if [[ $TASK == "if-else" ]]; then
     exit 0
 fi
 
-cd "${BUILD_DIRECTORY}"
-
-if [[ $TASK == "swig" ]]; then
-    cmake -B build -S . -DUSE_SWIG=ON
-    cmake --build build -j4 || exit 1
-    if [[ $OS_NAME == "linux" ]] && [[ $COMPILER == "gcc" ]]; then
-        objdump -T ./lib_lightgbm.so > ./objdump.log || exit 1
-        objdump -T ./lib_lightgbm_swig.so >> ./objdump.log || exit 1
-        python ./.ci/check-dynamic-dependencies.py ./objdump.log || exit 1
-    fi
-    if [[ $PRODUCES_ARTIFACTS == "true" ]]; then
-        cp ./build/lightgbmlib.jar "${BUILD_ARTIFACTSTAGINGDIRECTORY}/lightgbmlib_${OS_NAME}.jar"
-    fi
-    exit 0
+PYTHON_ENV_MANAGER="conda"
+if [[ "${PYTHON_VERSION}" == "3.11" ]]; then
+    PYTHON_ENV_MANAGER="pixi"
+    CI_PIXI_ENV="py311"
 fi
 
-if [[ $TASK == "lint" ]]; then
-    pwsh -command "Install-Module -Name PSScriptAnalyzer -Scope CurrentUser -SkipPublisherCheck"
-    echo "Linting PowerShell code"
-    pwsh -file ./.ci/lint-powershell.ps1 || exit 1
-    conda create -q -y -n "${CONDA_ENV}" \
-        "${CONDA_PYTHON_REQUIREMENT}" \
-        'biome>=1.9.3' \
-        'cmakelint>=1.4.3' \
-        'cpplint>=1.6.0' \
-        'matplotlib-base>=3.9.1' \
-        'mypy>=1.11.1' \
-        'pre-commit>=3.8.0' \
-        'pyarrow-core>=17.0' \
-        'scikit-learn>=1.5.2' \
-        'r-lintr>=3.1.2'
-    # shellcheck disable=SC1091
-    source activate "${CONDA_ENV}"
-    echo "Linting Python and bash code"
-    bash ./.ci/lint-python-bash.sh || exit 1
-    echo "Linting R code"
-    Rscript ./.ci/lint-r-code.R "${BUILD_DIRECTORY}" || exit 1
-    echo "Linting C++ code"
-    bash ./.ci/lint-cpp.sh || exit 1
-    echo "Linting JavaScript code"
-    bash ./.ci/lint-js.sh || exit 1
-    exit 0
-fi
-
-if [[ $TASK == "check-docs" ]] || [[ $TASK == "check-links" ]]; then
-    conda env create \
-        -n "${CONDA_ENV}" \
-        --file ./docs/env.yml || exit 1
-    conda install \
+# 'pixi' is used for end-of-life Python versions
+if [[ "${PYTHON_ENV_MANAGER}" == "pixi" ]]; then
+    eval "$(pixi shell-hook --locked -e "${CI_PIXI_ENV}")"
+else
+    CONDA_REQUIREMENT_FILE="${BUILD_DIRECTORY}/.ci/conda-envs/ci-core.txt"
+    conda create \
         -q \
         -y \
         -n "${CONDA_ENV}" \
-            'doxygen>=1.10.0' \
-            'rstcheck>=6.2.4' || exit 1
+        --file "${CONDA_REQUIREMENT_FILE}" \
+        "${CONDA_PYTHON_REQUIREMENT}" \
+    || exit 1
+
+    # print output of 'conda list', to help in submitting bug reports
+    echo "conda list:"
+    conda list -n ${CONDA_ENV}
+
     # shellcheck disable=SC1091
-    source activate "${CONDA_ENV}"
-    # check reStructuredText formatting
-    find "${BUILD_DIRECTORY}/python-package" -type f -name "*.rst" \
-        -exec rstcheck --report-level warning {} \+ || exit 1
-    find "${BUILD_DIRECTORY}/docs" -type f -name "*.rst" \
-        -exec rstcheck --report-level warning --ignore-directives=autoclass,autofunction,autosummary,doxygenfile {} \+ || exit 1
-    # build docs
-    make -C docs html || exit 1
-    if [[ $TASK == "check-links" ]]; then
-        # check docs for broken links
-        pip install 'linkchecker>=10.5.0'
-        linkchecker --config=./docs/.linkcheckerrc ./docs/_build/html/*.html || exit 1
-        exit 0
-    fi
-    # check the consistency of parameters' descriptions and other stuff
-    cp ./docs/Parameters.rst ./docs/Parameters-backup.rst
-    cp ./src/io/config_auto.cpp ./src/io/config_auto-backup.cpp
-    python ./.ci/parameter-generator.py || exit 1
-    diff ./docs/Parameters-backup.rst ./docs/Parameters.rst || exit 1
-    diff ./src/io/config_auto-backup.cpp ./src/io/config_auto.cpp || exit 1
-    exit 0
+    source activate $CONDA_ENV
 fi
-
-if [[ $PYTHON_VERSION == "3.7" ]]; then
-    CONDA_REQUIREMENT_FILE="${BUILD_DIRECTORY}/.ci/conda-envs/ci-core-py37.txt"
-elif [[ $PYTHON_VERSION == "3.8" ]]; then
-    CONDA_REQUIREMENT_FILE="${BUILD_DIRECTORY}/.ci/conda-envs/ci-core-py38.txt"
-else
-    CONDA_REQUIREMENT_FILE="${BUILD_DIRECTORY}/.ci/conda-envs/ci-core.txt"
-fi
-
-conda create \
-    -y \
-    -n "${CONDA_ENV}" \
-    --file "${CONDA_REQUIREMENT_FILE}" \
-    "${CONDA_PYTHON_REQUIREMENT}" \
-|| exit 1
-
-# shellcheck disable=SC1091
-source activate $CONDA_ENV
 
 cd "${BUILD_DIRECTORY}"
+
+PYTEST_ARGS=(
+    -ra
+    --cov=lightgbm
+    --cov-fail-under=75
+)
+SITE_PACKAGES=$(python -c "import sysconfig; print(sysconfig.get_paths()['platlib'])")
 
 if [[ $TASK == "sdist" ]]; then
     sh ./build-python.sh sdist || exit 1
     sh .ci/check-python-dists.sh ./dist || exit 1
-    pip install "./dist/lightgbm-${LGB_VER}.tar.gz" -v || exit 1
+    pip install -v --no-deps "./dist/lightgbm-${LGB_VER}.tar.gz" || exit 1
     if [[ $PRODUCES_ARTIFACTS == "true" ]]; then
         cp "./dist/lightgbm-${LGB_VER}.tar.gz" "${BUILD_ARTIFACTSTAGINGDIRECTORY}" || exit 1
     fi
-    pytest ./tests/python_package_test || exit 1
+    ./.ci/check-abi.sh "${SITE_PACKAGES}"/lightgbm/lib/lib_lightgbm.* || exit 1
+    pytest  "${PYTEST_ARGS[@]}" ./tests/python_package_test || exit 1
     exit 0
 elif [[ $TASK == "bdist" ]]; then
     if [[ $OS_NAME == "macos" ]]; then
@@ -197,29 +166,54 @@ elif [[ $TASK == "bdist" ]]; then
             cp "$(echo "dist/lightgbm-${LGB_VER}-py3-none-macosx"*.whl)" "${BUILD_ARTIFACTSTAGINGDIRECTORY}" || exit 1
         fi
     else
-        if [[ $ARCH == "x86_64" ]]; then
-            PLATFORM="manylinux_2_28_x86_64"
-        else
-            PLATFORM="manylinux2014_$ARCH"
+        BUILD_PYTHON_FLAGS=()
+        if [[ "${ARCH}" != "ppc64le" ]]; then
+            BUILD_PYTHON_FLAGS+=(--integrated-opencl)
         fi
-        sh ./build-python.sh bdist_wheel --integrated-opencl || exit 1
-        # rename wheel, to fix scikit-build-core choosing the platform 'linux_aarch64' instead of
-        # a manylinux tag
-        mv \
-            ./dist/*.whl \
-            ./dist/tmp.whl || exit 1
-        mv \
-            ./dist/tmp.whl \
-            "./dist/lightgbm-${LGB_VER}-py3-none-${PLATFORM}.whl" || exit 1
+
+        sh ./build-python.sh bdist_wheel "${BUILD_PYTHON_FLAGS[@]}" || exit 1
+
+        # print some debugging logs about the wheel's GLIBC version and dependencies on shared libraries
+        pip install 'auditwheel>=6.5.1'
+        auditwheel show ./dist/lightgbm*.whl
+
+        # pass through 'auditwheel repair' to set the appropriate wheel tags.
+        #
+        # intentionally avoid vendoring libgomp, to reduce the risk of multiple OpenMP libraries
+        # being loaded in the same process.
+        auditwheel repair \
+            --exclude 'libgomp.so*' \
+            --lib-sdir '' \
+            --wheel-dir dist-fixed/ \
+            ./dist/lightgbm*.whl
+
+        # overwrite the original wheel with the new one
+        rm ./dist/lightgbm*.whl
+        mv ./dist-fixed/lightgbm*.whl ./dist
+
+        # check wheel properties
         sh .ci/check-python-dists.sh ./dist || exit 1
+
         if [[ $PRODUCES_ARTIFACTS == "true" ]]; then
+            # hard-code expected tag so CI will fail if 'auditwheel repair' has a surprising result (e.g. newer
+            # manylinux tag than we intended)
+            if [[ $ARCH == "x86_64" ]]; then
+                PLATFORM="manylinux_2_27_x86_64.manylinux_2_28_x86_64"
+            elif [[ $ARCH == "ppc64le" ]]; then
+                PLATFORM="manylinux_2_27_ppc64le.manylinux_2_28_ppc64le"
+            else
+                PLATFORM="manylinux2014_aarch64.manylinux_2_17_aarch64"
+            fi
             cp "dist/lightgbm-${LGB_VER}-py3-none-${PLATFORM}.whl" "${BUILD_ARTIFACTSTAGINGDIRECTORY}" || exit 1
         fi
-        # Make sure we can do both CPU and GPU; see tests/python_package_test/test_dual.py
-        export LIGHTGBM_TEST_DUAL_CPU_GPU=1
+        if [[ "${ARCH}" != "ppc64le" ]]; then
+            # Make sure we can do both CPU and GPU; see tests/python_package_test/test_dual.py
+            export LIGHTGBM_TEST_DUAL_CPU_GPU=1
+        fi
     fi
-    pip install -v ./dist/*.whl || exit 1
-    pytest ./tests || exit 1
+    pip install -v --no-deps ./dist/*.whl || exit 1
+    ./.ci/check-abi.sh "${SITE_PACKAGES}"/lightgbm/lib/lib_lightgbm.* || exit 1
+    pytest "${PYTEST_ARGS[@]}" ./tests || exit 1
     exit 0
 fi
 
@@ -231,16 +225,19 @@ if [[ $TASK == "gpu" ]]; then
         sh .ci/check-python-dists.sh ./dist || exit 1
         pip install \
             -v \
+            --no-deps \
             --config-settings=cmake.define.USE_GPU=ON \
             "./dist/lightgbm-${LGB_VER}.tar.gz" \
         || exit 1
-        pytest ./tests/python_package_test || exit 1
+        ./.ci/check-abi.sh "${SITE_PACKAGES}"/lightgbm/lib/lib_lightgbm.* || exit 1
+        pytest "${PYTEST_ARGS[@]}" ./tests/python_package_test || exit 1
         exit 0
     elif [[ $METHOD == "wheel" ]]; then
         sh ./build-python.sh bdist_wheel --gpu || exit 1
         sh ./.ci/check-python-dists.sh ./dist || exit 1
-        pip install "$(echo "./dist/lightgbm-${LGB_VER}"*.whl)" -v || exit 1
-        pytest ./tests || exit 1
+        pip install -v --no-deps "$(echo "./dist/lightgbm-${LGB_VER}"*.whl)" || exit 1
+        ./.ci/check-abi.sh "${SITE_PACKAGES}"/lightgbm/lib/lib_lightgbm.* || exit 1
+        pytest "${PYTEST_ARGS[@]}" ./tests || exit 1
         exit 0
     elif [[ $METHOD == "source" ]]; then
         cmake -B build -S . -DUSE_GPU=ON
@@ -256,19 +253,27 @@ elif [[ $TASK == "cuda" ]]; then
         sh ./.ci/check-python-dists.sh ./dist || exit 1
         pip install \
             -v \
+            --no-deps \
             --config-settings=cmake.define.USE_CUDA=ON \
             "./dist/lightgbm-${LGB_VER}.tar.gz" \
         || exit 1
-        pytest ./tests/python_package_test || exit 1
+        ./.ci/check-abi.sh "${SITE_PACKAGES}"/lightgbm/lib/lib_lightgbm.* || exit 1
+        pytest "${PYTEST_ARGS[@]}" ./tests/python_package_test || exit 1
         exit 0
     elif [[ $METHOD == "wheel" ]]; then
         sh ./build-python.sh bdist_wheel --cuda || exit 1
         sh ./.ci/check-python-dists.sh ./dist || exit 1
-        pip install "$(echo "./dist/lightgbm-${LGB_VER}"*.whl)" -v || exit 1
-        pytest ./tests || exit 1
+        pip install -v --no-deps "$(echo "./dist/lightgbm-${LGB_VER}"*.whl)" || exit 1
+        ./.ci/check-abi.sh "${SITE_PACKAGES}"/lightgbm/lib/lib_lightgbm.* || exit 1
+        pytest "${PYTEST_ARGS[@]}" ./tests || exit 1
         exit 0
     elif [[ $METHOD == "source" ]]; then
-        cmake -B build -S . -DUSE_CUDA=ON
+        # we want at least 1 CI job testing that manual override of CMAKE_CUDA_ARCHITECTURES works
+        cmake \
+            -B build \
+            -S . \
+            -DUSE_CUDA=ON \
+            -DCMAKE_CUDA_ARCHITECTURES="native"
     fi
 elif [[ $TASK == "mpi" ]]; then
     if [[ $METHOD == "pip" ]]; then
@@ -276,16 +281,19 @@ elif [[ $TASK == "mpi" ]]; then
         sh ./.ci/check-python-dists.sh ./dist || exit 1
         pip install \
             -v \
+            --no-deps \
             --config-settings=cmake.define.USE_MPI=ON \
             "./dist/lightgbm-${LGB_VER}.tar.gz" \
         || exit 1
-        pytest ./tests/python_package_test || exit 1
+        ./.ci/check-abi.sh "${SITE_PACKAGES}"/lightgbm/lib/lib_lightgbm.* || exit 1
+        pytest "${PYTEST_ARGS[@]}" ./tests/python_package_test || exit 1
         exit 0
     elif [[ $METHOD == "wheel" ]]; then
         sh ./build-python.sh bdist_wheel --mpi || exit 1
         sh ./.ci/check-python-dists.sh ./dist || exit 1
-        pip install "$(echo "./dist/lightgbm-${LGB_VER}"*.whl)" -v || exit 1
-        pytest ./tests || exit 1
+        pip install -v --no-deps "$(echo "./dist/lightgbm-${LGB_VER}"*.whl)" || exit 1
+        ./.ci/check-abi.sh "${SITE_PACKAGES}"/lightgbm/lib/lib_lightgbm.* || exit 1
+        pytest "${PYTEST_ARGS[@]}" ./tests || exit 1
         exit 0
     elif [[ $METHOD == "source" ]]; then
         cmake -B build -S . -DUSE_MPI=ON -DUSE_DEBUG=ON
@@ -294,10 +302,30 @@ else
     cmake -B build -S .
 fi
 
-cmake --build build --target _lightgbm -j4 || exit 1
+# targets:
+#
+#   _lightgbm = lib_lightgbm.{dylib,so}
+#   _ lightgbm = the CLI (for distributed tests)
+#
+cmake --build build --target _lightgbm lightgbm -j4 || exit 1
 
 sh ./build-python.sh install --precompile || exit 1
-pytest ./tests || exit 1
+
+# This MPI skip can be removed when those jobs do not use conda.
+# ref: https://github.com/lightgbm-org/LightGBM/issues/7355#issuecomment-5578260518
+if [[ "${TASK}" != "mpi" ]]; then
+    echo "testing imports with 'python -O1'"
+    PYTHONOPTIMIZE=1 python -c "import lightgbm; print(lightgbm.__version__)"
+
+    echo "testing imports with 'python -O2'"
+    PYTHONOPTIMIZE=2 python -c "import lightgbm; print(lightgbm.__version__)"
+fi
+
+python ./.ci/test-imports.py
+
+echo "running tests"
+./.ci/check-abi.sh "${SITE_PACKAGES}"/lightgbm/lib/lib_lightgbm.*
+pytest "${PYTEST_ARGS[@]}" ./tests || exit 1
 
 if [[ $TASK == "regular" ]]; then
     if [[ $PRODUCES_ARTIFACTS == "true" ]]; then
@@ -306,7 +334,7 @@ if [[ $TASK == "regular" ]]; then
         else
             if [[ $COMPILER == "gcc" ]]; then
                 objdump -T ./lib_lightgbm.so > ./objdump.log || exit 1
-                python ./.ci/check-dynamic-dependencies.py ./objdump.log || exit 1
+                ./.ci/check-dynamic-dependencies.sh ./objdump.log || exit 1
             fi
             cp ./lib_lightgbm.so "${BUILD_ARTIFACTSTAGINGDIRECTORY}/lib_lightgbm.so"
         fi
@@ -317,27 +345,33 @@ import matplotlib\
 matplotlib.use\(\"Agg\"\)\
 ' plot_example.py  # prevent interactive window mode
     sed -i'.bak' 's/graph.render(view=True)/graph.render(view=False)/' plot_example.py
-    # requirements for examples
-    conda install -y -n $CONDA_ENV \
-        'h5py>=3.10' \
-        'ipywidgets>=8.1.2' \
-        'notebook>=7.1.2'
+    # install optional plotting libraries
+    # (not necessary for pixi-managed environments, where they're just installed by default)
+    if [[ "${PYTHON_ENV_MANAGER}" != "pixi" ]]; then
+        conda install -q -y -n $CONDA_ENV \
+            'h5py>=3.10' \
+            'ipywidgets>=8.1.2' \
+            'notebook>=7.1.2'
+    fi
     for f in *.py **/*.py; do python "${f}" || exit 1; done  # run all examples
     cd "$BUILD_DIRECTORY/examples/python-guide/notebooks"
     sed -i'.bak' 's/INTERACTIVE = False/assert False, \\"Interactive mode disabled\\"/' interactive_plot_example.ipynb
     jupyter nbconvert --ExecutePreprocessor.timeout=180 --to notebook --execute --inplace ./*.ipynb || exit 1  # run all notebooks
 
     # importing the library should succeed even if all optional dependencies are not present
-    conda uninstall -n $CONDA_ENV --force --yes \
-        cffi \
-        dask \
-        distributed \
-        joblib \
-        matplotlib-base \
-        pandas \
-        psutil \
-        pyarrow \
-        python-graphviz \
-        scikit-learn || exit 1
+    if [[ "${PYTHON_ENV_MANAGER}" != "pixi" ]]; then
+        conda uninstall -q -n $CONDA_ENV --force --yes \
+            cffi \
+            dask \
+            distributed \
+            joblib \
+            matplotlib-base \
+            pandas \
+            polars \
+            psutil \
+            pyarrow \
+            python-graphviz \
+            scikit-learn || exit 1
+    fi
     python -c "import lightgbm" || exit 1
 fi

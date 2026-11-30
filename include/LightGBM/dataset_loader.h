@@ -1,9 +1,10 @@
 /*!
- * Copyright (c) 2016 Microsoft Corporation. All rights reserved.
+ * Copyright (c) 2016-2026 Microsoft Corporation. All rights reserved.
+ * Copyright (c) 2016-2026 The LightGBM developers. All rights reserved.
  * Licensed under the MIT License. See LICENSE file in the project root for license information.
  */
-#ifndef LIGHTGBM_DATASET_LOADER_H_
-#define LIGHTGBM_DATASET_LOADER_H_
+#ifndef LIGHTGBM_INCLUDE_LIGHTGBM_DATASET_LOADER_H_
+#define LIGHTGBM_INCLUDE_LIGHTGBM_DATASET_LOADER_H_
 
 #include <LightGBM/dataset.h>
 
@@ -16,21 +17,21 @@ namespace LightGBM {
 
 class DatasetLoader {
  public:
-  LIGHTGBM_EXPORT DatasetLoader(const Config& io_config, const PredictFunction& predict_fun, int num_class, const char* filename);
+  DatasetLoader(const Config& io_config, const PredictFunction& predict_fun, int num_class, const char* filename);
 
-  LIGHTGBM_EXPORT ~DatasetLoader();
+  ~DatasetLoader();
 
-  LIGHTGBM_EXPORT Dataset* LoadFromFile(const char* filename, int rank, int num_machines);
+  Dataset* LoadFromFile(const char* filename, int rank, int num_machines);
 
-  LIGHTGBM_EXPORT Dataset* LoadFromFile(const char* filename) {
+  Dataset* LoadFromFile(const char* filename) {
     return LoadFromFile(filename, 0, 1);
   }
 
-  LIGHTGBM_EXPORT Dataset* LoadFromFileAlignWithOtherDataset(const char* filename, const Dataset* train_data);
+  Dataset* LoadFromFileAlignWithOtherDataset(const char* filename, const Dataset* train_data);
 
-  LIGHTGBM_EXPORT Dataset* LoadFromSerializedReference(const char* buffer, size_t buffer_size, data_size_t num_data, int32_t num_classes);
+  Dataset* LoadFromSerializedReference(const char* buffer, size_t buffer_size, data_size_t num_data, int32_t num_classes);
 
-  LIGHTGBM_EXPORT Dataset* ConstructFromSampleData(double** sample_values,
+  Dataset* ConstructFromSampleData(double** sample_values,
                                                    int** sample_indices,
                                                    int num_col,
                                                    const int* num_per_col,
@@ -107,4 +108,4 @@ class DatasetLoader {
 
 }  // namespace LightGBM
 
-#endif  // LIGHTGBM_DATASET_LOADER_H_
+#endif  // LIGHTGBM_INCLUDE_LIGHTGBM_DATASET_LOADER_H_

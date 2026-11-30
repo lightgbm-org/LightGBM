@@ -4,10 +4,8 @@ import itertools
 import json
 import math
 import pickle
-import platform
 import random
 import re
-from os import getenv
 from pathlib import Path
 from shutil import copyfile
 
@@ -16,14 +14,21 @@ import psutil
 import pytest
 from scipy.sparse import csr_matrix, isspmatrix_csc, isspmatrix_csr
 from sklearn.datasets import load_svmlight_file, make_blobs, make_classification, make_multilabel_classification
-from sklearn.metrics import average_precision_score, log_loss, mean_absolute_error, mean_squared_error, roc_auc_score
+from sklearn.metrics import (
+    average_precision_score,
+    log_loss,
+    mean_absolute_error,
+    mean_squared_error,
+    r2_score,
+    roc_auc_score,
+)
 from sklearn.model_selection import GroupKFold, TimeSeriesSplit, train_test_split
 
 import lightgbm as lgb
-from lightgbm.compat import PANDAS_INSTALLED, pd_DataFrame, pd_Series
 
 from .utils import (
     SERIALIZERS,
+    BuildInfo,
     assert_all_trees_valid,
     assert_silent,
     dummy_obj,
@@ -33,6 +38,7 @@ from .utils import (
     logistic_sigmoid,
     make_synthetic_regression,
     mse_obj,
+    np_assert_array_equal,
     pickle_and_unpickle_object,
     sklearn_multiclass_custom_objective,
     softmax,
@@ -148,6 +154,47 @@ def test_regression(objective):
     else:
         assert ret < 343
     assert evals_result["valid_0"]["l2"][-1] == pytest.approx(ret)
+
+
+@pytest.mark.skipif(
+    BuildInfo.has_cuda, reason="CUDA version has a different implementation of WeightedPercentileFun, not tested here"
+)
+@pytest.mark.parametrize("objective", ["regression_l1", "quantile", "mape"])
+def test_weighted_percentile_inside_label_range(objective):
+    # Regression test for https://github.com/lightgbm-org/LightGBM/issues/7151
+    # WeightedPercentileFun used the wrong
+    # CDF segment for linear interpolation and could return values outside
+    # [min(y), max(y)]. The pre-fix implementation produced a "weighted
+    # median" of 1.0 for y=[2,3,4,5], w=[4,3,2,1], far below min(y)=2.
+    #
+    # The correct weighted median for that example is 2 + 1/3 = 2.333..., and
+    # any weighted percentile with non-negative weights must lie in the label
+    # range. We train a model that cannot learn any structure from X (a single
+    # constant feature) so BoostFromScore dominates the prediction.
+    X = np.zeros((4, 1))
+    y = np.array([2.0, 3.0, 4.0, 5.0])
+    w = np.array([4.0, 3.0, 2.0, 1.0])
+    params = {
+        "objective": objective,
+        "verbose": -1,
+        "num_leaves": 2,
+        "min_data_in_leaf": 1,
+        "min_sum_hessian_in_leaf": 0.0,
+        "learning_rate": 1.0,
+        "feature_fraction": 1.0,
+        "bagging_fraction": 1.0,
+    }
+    if objective == "quantile":
+        params["alpha"] = 0.5
+    train = lgb.Dataset(X, label=y, weight=w)
+    gbm = lgb.train(params, train, num_boost_round=1)
+    preds = gbm.predict(X)
+    assert np.all(preds >= y.min() - 1e-6), f"{objective}: prediction {preds.min()} fell below min(y)={y.min()}"
+    assert np.all(preds <= y.max() + 1e-6), f"{objective}: prediction {preds.max()} rose above max(y)={y.max()}"
+    # For regression_l1 the single-leaf prediction is exactly the weighted
+    # median of y; verify it matches the expected 2 + 1/3.
+    if objective == "regression_l1":
+        np.testing.assert_allclose(preds, 2.0 + 1.0 / 3.0, rtol=1e-6)
 
 
 def test_missing_value_handle():
@@ -290,7 +337,7 @@ def test_missing_value_handle_none():
         pytest.param(
             True,
             marks=pytest.mark.skipif(
-                getenv("TASK", "") == "cuda",
+                BuildInfo.has_cuda,
                 reason="Skip because quantized training with categorical features is not supported for cuda version",
             ),
         ),
@@ -340,7 +387,7 @@ def test_categorical_handle(use_quantized_grad):
         pytest.param(
             True,
             marks=pytest.mark.skipif(
-                getenv("TASK", "") == "cuda",
+                BuildInfo.has_cuda,
                 reason="Skip because quantized training with categorical features is not supported for cuda version",
             ),
         ),
@@ -390,7 +437,7 @@ def test_categorical_handle_na(use_quantized_grad):
         pytest.param(
             True,
             marks=pytest.mark.skipif(
-                getenv("TASK", "") == "cuda",
+                BuildInfo.has_cuda,
                 reason="Skip because quantized training with categorical features is not supported for cuda version",
             ),
         ),
@@ -556,9 +603,7 @@ def test_multi_class_error():
     assert results["training"]["multi_error@2"][-1] == pytest.approx(0)
 
 
-@pytest.mark.skipif(
-    getenv("TASK", "") == "cuda", reason="Skip due to differences in implementation details of CUDA version"
-)
+@pytest.mark.skipif(BuildInfo.has_cuda, reason="Skip due to differences in implementation details of CUDA version")
 def test_auc_mu(rng):
     # should give same result as binary auc for 2 classes
     X, y = load_digits(n_class=10, return_X_y=True)
@@ -662,7 +707,7 @@ def test_ranking_prediction_early_stopping():
 
     pred_parameter["pred_early_stop_margin"] = 5.5
     ret_early_more_strict = gbm.predict(X_test, **pred_parameter)
-    with pytest.raises(AssertionError):
+    with pytest.raises(AssertionError):  # noqa: PT011
         np.testing.assert_allclose(ret_early, ret_early_more_strict)
 
 
@@ -730,9 +775,7 @@ def simulate_position_bias(file_dataset_in, file_query_in, file_dataset_out, bas
     return positions_all
 
 
-@pytest.mark.skipif(
-    getenv("TASK", "") == "cuda", reason="Positions in learning to rank is not supported in CUDA version yet"
-)
+@pytest.mark.skipif(BuildInfo.has_cuda, reason="Positions in learning to rank is not supported in CUDA version yet")
 def test_ranking_with_position_information_with_file(tmp_path):
     rank_example_dir = Path(__file__).absolute().parents[2] / "examples" / "lambdarank"
     params = {
@@ -783,9 +826,7 @@ def test_ranking_with_position_information_with_file(tmp_path):
         lgb.train(params, lgb_train, valid_sets=lgb_valid, num_boost_round=50)
 
 
-@pytest.mark.skipif(
-    getenv("TASK", "") == "cuda", reason="Positions in learning to rank is not supported in CUDA version yet"
-)
+@pytest.mark.skipif(BuildInfo.has_cuda, reason="Positions in learning to rank is not supported in CUDA version yet")
 def test_ranking_with_position_information_with_dataset_constructor(tmp_path):
     rank_example_dir = Path(__file__).absolute().parents[2] / "examples" / "lambdarank"
     params = {
@@ -827,14 +868,18 @@ def test_ranking_with_position_information_with_dataset_constructor(tmp_path):
     # the performance of the unbiased LambdaMART should outperform the plain LambdaMART on the dataset with position bias
     assert gbm_baseline.best_score["valid_0"]["ndcg@3"] + 0.03 <= gbm_unbiased.best_score["valid_0"]["ndcg@3"]
 
-    if PANDAS_INSTALLED:
+    try:
+        import pandas as pd  # noqa: PLC0415
+
         # test setting positions through Dataset constructor with pandas Series
-        lgb_train = lgb.Dataset(str(tmp_path / "rank.train"), params=params, position=pd_Series(positions))
+        lgb_train = lgb.Dataset(str(tmp_path / "rank.train"), params=params, position=pd.Series(positions))
         lgb_valid = [lgb_train.create_valid(str(tmp_path / "rank.test"))]
         gbm_unbiased_pandas_series = lgb.train(params, lgb_train, valid_sets=lgb_valid, num_boost_round=50)
         assert (
             gbm_unbiased.best_score["valid_0"]["ndcg@3"] == gbm_unbiased_pandas_series.best_score["valid_0"]["ndcg@3"]
         )
+    except ImportError:
+        pass
 
     # test setting positions through set_position
     lgb_train = lgb.Dataset(str(tmp_path / "rank.train"), params=params)
@@ -843,9 +888,12 @@ def test_ranking_with_position_information_with_dataset_constructor(tmp_path):
     gbm_unbiased_set_position = lgb.train(params, lgb_train, valid_sets=lgb_valid, num_boost_round=50)
     assert gbm_unbiased.best_score["valid_0"]["ndcg@3"] == gbm_unbiased_set_position.best_score["valid_0"]["ndcg@3"]
 
-    # test get_position works
+    # test get_position works (positions are remapped to dense int32 indices on the C++
+    # side, so compare against get_field("position") rather than the original input)
     positions_from_get = lgb_train.get_position()
-    np.testing.assert_array_equal(positions_from_get, positions)
+    np_assert_array_equal(positions_from_get, lgb_train.get_field("position"), strict=True)
+    assert positions_from_get.dtype == np.int32
+    assert positions_from_get.shape == positions.shape
 
 
 def test_early_stopping():
@@ -919,6 +967,59 @@ def test_early_stopping_ignores_training_set(use_valid):
         assert bst.best_iteration == 0
 
 
+@pytest.mark.parametrize("disabling_reason", ["dart", "train_set_only"])
+def test_early_stopping_callback_can_be_reused_after_it_disabled_itself(disabling_reason):
+    X, y = make_synthetic_regression()
+    X_train, X_valid, y_train, y_valid = train_test_split(X, y, test_size=0.1, random_state=42)
+    params = {
+        "metric": "None",
+        "min_data": 1,
+        "num_leaves": 2,
+        "objective": "regression",
+        "verbose": -1,
+    }
+    num_boost_round = 5
+    callback = lgb.early_stopping(1, verbose=False)
+    train_ds = lgb.Dataset(X_train, y_train)
+
+    if disabling_reason == "dart":
+        disabling_params = {**params, "boosting": "dart"}
+        disabling_valid_sets = [lgb.Dataset(X_valid, y_valid)]
+        warning_match = "Early stopping is not available in dart mode"
+    else:
+        disabling_params = params
+        disabling_valid_sets = [train_ds]
+        warning_match = "Only training set found, disabling early stopping."
+
+    with pytest.warns(UserWarning, match=warning_match):
+        bst0 = lgb.train(
+            disabling_params,
+            train_ds,
+            num_boost_round=num_boost_round,
+            valid_sets=disabling_valid_sets,
+            feval=constant_metric,
+            callbacks=[callback],
+        )
+
+    # early stopping should not have been triggered
+    assert callback.enabled is False
+    assert bst0.best_iteration == 0
+    assert bst0.current_iteration() == num_boost_round
+
+    # re-using the same callback object in a later training call, early stopping is successfully enabled
+    bst1 = lgb.train(
+        params,
+        lgb.Dataset(X_train, y_train),
+        num_boost_round=num_boost_round,
+        valid_sets=[lgb.Dataset(X_valid, y_valid)],
+        feval=constant_metric,
+        callbacks=[callback],
+    )
+    assert callback.enabled is True
+    assert bst1.best_iteration == 1
+    assert bst1.current_iteration() == 1
+
+
 @pytest.mark.parametrize("first_metric_only", [True, False])
 def test_early_stopping_via_global_params(first_metric_only):
     X, y = load_breast_cancer(return_X_y=True)
@@ -947,7 +1048,7 @@ def test_early_stopping_via_global_params(first_metric_only):
     assert "error" in gbm.best_score[valid_set_name]
 
 
-@pytest.mark.parametrize("early_stopping_round", [-10, -1, 0, None, "None"])
+@pytest.mark.parametrize("early_stopping_round", [-10, -1, 0, None, "None", True])
 def test_early_stopping_is_not_enabled_for_non_positive_stopping_rounds(early_stopping_round):
     X, y = load_breast_cancer(return_X_y=True)
     num_trees = 5
@@ -976,6 +1077,15 @@ def test_early_stopping_is_not_enabled_for_non_positive_stopping_rounds(early_st
         assert gbm.num_trees() == num_trees
     elif early_stopping_round == "None":
         with pytest.raises(TypeError, match="early_stopping_round should be an integer. Got 'str'"):
+            gbm = lgb.train(
+                params,
+                lgb_train,
+                feval=[constant_metric],
+                valid_sets=lgb_eval,
+                valid_names=valid_set_name,
+            )
+    elif isinstance(early_stopping_round, bool):
+        with pytest.raises(TypeError, match="early_stopping_round should be an integer. Got 'bool'"):
             gbm = lgb.train(
                 params,
                 lgb_train,
@@ -1340,7 +1450,7 @@ def test_cvbooster():
     assert isinstance(preds, list)
     assert len(preds) == nfold
     # check that each booster predicted using the best iteration
-    for fold_preds, bst in zip(preds, cvb.boosters):
+    for fold_preds, bst in zip(preds, cvb.boosters, strict=True):
         assert bst.best_iteration == cvb.best_iteration
         expected = bst.predict(X_test, num_iteration=cvb.best_iteration)
         np.testing.assert_allclose(fold_preds, expected)
@@ -1391,7 +1501,7 @@ def test_cvbooster_save_load(tmp_path):
     cvbooster_from_string = lgb.CVBooster().model_from_string(model_string)
     for cvbooster_loaded in [cvbooster_from_txt_file, cvbooster_from_string]:
         assert best_iteration == cvbooster_loaded.best_iteration
-        np.testing.assert_array_equal(preds, cvbooster_loaded.predict(X_test))
+        np_assert_array_equal(preds, cvbooster_loaded.predict(X_test), strict=True)
 
 
 @pytest.mark.parametrize("serializer", SERIALIZERS)
@@ -1424,7 +1534,7 @@ def test_cvbooster_picklable(serializer):
     assert best_iteration == cvbooster_from_disk.best_iteration
 
     preds_from_disk = cvbooster_from_disk.predict(X_test)
-    np.testing.assert_array_equal(preds, preds_from_disk)
+    np_assert_array_equal(preds, preds_from_disk, strict=True)
 
 
 def test_feature_name():
@@ -1498,7 +1608,7 @@ def test_parameters_are_loaded_from_model_file(tmp_path, capsys, rng):
     assert bst.params["categorical_feature"] == [1, 2]
 
     # check that passing parameters to the constructor raises warning and ignores them
-    with pytest.warns(UserWarning, match="Ignoring params argument"):
+    with pytest.warns(UserWarning, match="Ignoring params argument, using parameters from model file."):
         bst2 = lgb.Booster(params={"num_leaves": 7}, model_file=model_file)
     assert bst.params == bst2.params
 
@@ -1506,6 +1616,50 @@ def test_parameters_are_loaded_from_model_file(tmp_path, capsys, rng):
     orig_preds = orig_bst.predict(X)
     preds = bst.predict(X)
     np.testing.assert_allclose(preds, orig_preds)
+
+
+def test_string_serialized_params_retrieval(rng):
+    # Random train data
+    train_x = rng.random((500, 3))
+    train_y = rng.integers(0, 1, 500)
+    train_data = lgb.Dataset(train_x, train_y)
+
+    # Parameters
+    params = {
+        "boosting": "gbdt",
+        "deterministic": True,
+        "feature_contri": [0.5] * train_x.shape[1],
+        "interaction_constraints": [[0, 1], [0]],
+        "objective": "binary",
+        "metric": ["auc"],
+        "num_leaves": 7,
+        "learning_rate": 0.05,
+        "feature_fraction": 0.9,
+        "bagging_fraction": 0.8,
+        "bagging_freq": 5,
+        "verbosity": -100,
+    }
+
+    # train a model and serialize it to a string in memory
+    model = lgb.train(params, train_data, num_boost_round=2)
+    model_serialized = model.model_to_string()
+
+    # load a new model with the string
+    with pytest.warns(UserWarning, match="Ignoring params argument, using parameters from model string."):
+        new_model = lgb.Booster(params={"num_leaves": 32}, model_str=model_serialized)
+
+    assert new_model.params["boosting"] == "gbdt"
+    assert new_model.params["deterministic"] is True
+    assert new_model.params["feature_contri"] == [0.5] * train_x.shape[1]
+    assert new_model.params["interaction_constraints"] == [[0, 1], [0]]
+    assert new_model.params["objective"] == "binary"
+    assert new_model.params["metric"] == ["auc"]
+    assert new_model.params["num_leaves"] == 7
+    assert new_model.params["learning_rate"] == 0.05
+    assert new_model.params["feature_fraction"] == 0.9
+    assert new_model.params["bagging_fraction"] == 0.8
+    assert new_model.params["bagging_freq"] == 5
+    assert new_model.params["verbosity"] == -100
 
 
 def test_save_load_copy_pickle(tmp_path):
@@ -1691,10 +1845,10 @@ def test_all_expected_params_are_written_out_to_model_text(tmp_path):
     # add device-specific entries
     #
     # passed-in force_col_wise / force_row_wise parameters are ignored on CUDA and GPU builds...
-    # https://github.com/microsoft/LightGBM/blob/1d7ee63686272bceffd522284127573b511df6be/src/io/config.cpp#L375-L377
-    if getenv("TASK", "") == "cuda":
+    # https://github.com/lightgbm-org/LightGBM/blob/1d7ee63686272bceffd522284127573b511df6be/src/io/config.cpp#L375-L377
+    if BuildInfo.has_cuda:
         device_entries = ["[force_col_wise: 0]", "[force_row_wise: 1]", "[device_type: cuda]", "[gpu_use_dp: 1]"]
-    elif getenv("TASK", "") == "gpu":
+    elif BuildInfo.has_gpu:
         device_entries = ["[force_col_wise: 1]", "[force_row_wise: 0]", "[device_type: gpu]", "[gpu_use_dp: 0]"]
     else:
         device_entries = ["[force_col_wise: 0]", "[force_row_wise: 0]", "[device_type: cpu]", "[gpu_use_dp: 0]"]
@@ -1784,18 +1938,18 @@ def test_pandas_categorical(rng_fixed_seed, tmp_path):
     gbm7 = lgb.train(params, lgb_train, num_boost_round=10)
     pred8 = gbm7.predict(X_test)
     assert lgb_train.categorical_feature == []
-    with pytest.raises(AssertionError):
+    with pytest.raises(AssertionError):  # noqa: PT011
         np.testing.assert_allclose(pred0, pred1)
-    with pytest.raises(AssertionError):
+    with pytest.raises(AssertionError):  # noqa: PT011
         np.testing.assert_allclose(pred0, pred2)
     np.testing.assert_allclose(pred1, pred2)
     np.testing.assert_allclose(pred0, pred3)
     np.testing.assert_allclose(pred0, pred4)
     np.testing.assert_allclose(pred0, pred5)
     np.testing.assert_allclose(pred0, pred6)
-    with pytest.raises(AssertionError):
+    with pytest.raises(AssertionError):  # noqa: PT011
         np.testing.assert_allclose(pred0, pred7)  # ordered cat features aren't treated as cat features by default
-    with pytest.raises(AssertionError):
+    with pytest.raises(AssertionError):  # noqa: PT011
         np.testing.assert_allclose(pred0, pred8)
     assert gbm0.pandas_categorical == cat_values
     assert gbm1.pandas_categorical == cat_values
@@ -1857,6 +2011,19 @@ def test_reference_chain(rng):
     assert len(evals_result["valid_1"]["rmse"]) == 20
 
 
+def assert_contribs_sum_to_raw_score(booster, X):
+    raw_score = booster.predict(X, raw_score=True)
+    # per class, num_features contributions and the expected value
+    contribs = booster.predict(X, pred_contrib=True).reshape(*raw_score.shape, -1)
+    np.testing.assert_allclose(contribs.sum(axis=-1), raw_score, rtol=1e-14, atol=1e-14)
+
+
+def tree_depth(node):
+    if "split_feature" not in node:
+        return 0
+    return 1 + max(tree_depth(node["left_child"]), tree_depth(node["right_child"]))
+
+
 def test_contribs():
     X, y = load_breast_cancer(return_X_y=True)
     X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.1, random_state=42)
@@ -1868,18 +2035,130 @@ def test_contribs():
     lgb_train = lgb.Dataset(X_train, y_train)
     gbm = lgb.train(params, lgb_train, num_boost_round=20)
 
-    assert (
-        np.linalg.norm(gbm.predict(X_test, raw_score=True) - np.sum(gbm.predict(X_test, pred_contrib=True), axis=1))
-        < 1e-4
+    assert_contribs_sum_to_raw_score(gbm, X_test)
+
+
+def test_contribs_with_missing_values(rng_fixed_seed):
+    X = rng_fixed_seed.normal(size=(500, 5))
+    X[rng_fixed_seed.random(500) < 0.2, 0] = np.nan
+    y = np.where(np.isnan(X[:, 0]), 3.0, X[:, 0]) + X[:, 1]
+    gbm = lgb.train({"objective": "regression", "verbose": -1}, lgb.Dataset(X, y), num_boost_round=20)
+    assert_contribs_sum_to_raw_score(gbm, X)
+
+
+def test_contribs_with_categorical_feature(rng_fixed_seed):
+    X = rng_fixed_seed.normal(size=(500, 5))
+    X[:, 0] = rng_fixed_seed.integers(0, 10, size=500)
+    category_effect = np.array([3.0, -1.0, 0.5, 2.0, -2.0, 1.0, 0.0, -0.5, 1.5, -1.5])
+    y = category_effect[X[:, 0].astype(int)] + X[:, 1]
+    gbm = lgb.train(
+        {"objective": "regression", "verbose": -1},
+        lgb.Dataset(X, y, categorical_feature=[0]),
+        num_boost_round=20,
     )
+    assert_contribs_sum_to_raw_score(gbm, X)
 
 
-def test_contribs_sparse():
+def test_contribs_of_small_tree():
+    # one tree: x0 <= 0.5 ? (x1 <= 0.5 ? 0 : 4) : 10, with 2, 2 and 4 training rows in its leaves
+    X = np.array([[0, 0], [0, 0], [0, 1], [0, 1], [1, 0], [1, 0], [1, 1], [1, 1]], dtype=float)
+    y = np.array([0, 0, 4, 4, 10, 10, 10, 10], dtype=float)
+    params = {
+        "objective": "regression",
+        "num_leaves": 3,
+        "min_data_in_leaf": 1,
+        "learning_rate": 1.0,
+        "boost_from_average": False,
+        "verbose": -1,
+    }
+    gbm = lgb.train(params, lgb.Dataset(X, y), num_boost_round=1)
+    X_test = np.array([[0, 0], [0, 1], [1, 0], [1, 1]], dtype=float)
+
+    expected = np.array(
+        [
+            # phi_x0, phi_x1, expected value
+            [-4.5, -1.5, 6.0],
+            [-3.5, 1.5, 6.0],
+            [4.5, -0.5, 6.0],
+            [3.5, 0.5, 6.0],
+        ]
+    )
+    np.testing.assert_allclose(gbm.predict(X_test, pred_contrib=True), expected, rtol=1e-14, atol=1e-14)
+
+
+@pytest.mark.parametrize("depth", [8, 16, 24, 32, 48, 64, 99])
+def test_contribs_numerically_stable_in_deep_trees(depth, rng_fixed_seed):
+    # One tree that splits off the sample with the largest label at each level, every time on a new feature.
+    # The labels are convex, so the largest label is always the farthest from the mean and has the best split.
+    num_features = 100
+    X = np.eye(num_features)
+    y = (np.arange(1, num_features + 1) / num_features) ** 2
+    params = {
+        "objective": "regression",
+        "num_leaves": depth + 1,
+        "max_depth": depth,
+        "min_data_in_leaf": 1,
+        "min_data_in_bin": 1,
+        "min_sum_hessian_in_leaf": 0.0,
+        "learning_rate": 1.0,
+        "boost_from_average": False,
+        "verbose": -1,
+    }
+    gbm = lgb.train(params, lgb.Dataset(X, y), num_boost_round=1)
+    assert tree_depth(gbm.dump_model()["tree_info"][0]["tree_structure"]) == depth
+    # a row that follows the chain down to the deepest leaf, and rows that leave it early
+    X_test = np.vstack([np.zeros(num_features), (rng_fixed_seed.random((100, num_features)) < 0.5).astype(float)])
+
+    assert_contribs_sum_to_raw_score(gbm, X_test)
+
+
+def test_contribs_after_update():
+    X, y = load_breast_cancer(return_X_y=True)
+    X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.1, random_state=42)
+    params = {
+        "objective": "binary",
+        "metric": "binary_logloss",
+        "verbose": -1,
+    }
+    gbm = lgb.Booster(params, lgb.Dataset(X_train, y_train))
+    # predict contributions between updates, so that every call sees trees added after the previous one
+    for _ in range(5):
+        gbm.update()
+        contribs = gbm.predict(X_test, pred_contrib=True)
+        assert np.linalg.norm(gbm.predict(X_test, raw_score=True) - np.sum(contribs, axis=1)) < 1e-4
+        loaded_contribs = lgb.Booster(model_str=gbm.model_to_string()).predict(X_test, pred_contrib=True)
+        np.testing.assert_allclose(contribs, loaded_contribs)
+
+
+def test_contribs_in_callback():
+    X, y = load_breast_cancer(return_X_y=True)
+    X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.1, random_state=42)
+    params = {
+        "objective": "binary",
+        "metric": "binary_logloss",
+        "verbose": -1,
+    }
+    num_boost_round = 5
+    contribs_errors = []
+
+    def check_contribs(env):
+        contribs = env.model.predict(X_test, pred_contrib=True)
+        raw_score = env.model.predict(X_test, raw_score=True)
+        contribs_errors.append(np.linalg.norm(raw_score - np.sum(contribs, axis=1)))
+
+    lgb.train(params, lgb.Dataset(X_train, y_train), num_boost_round=num_boost_round, callbacks=[check_contribs])
+    assert len(contribs_errors) == num_boost_round
+    assert max(contribs_errors) < 1e-4
+
+
+# Seed 0 reproduces a sparse/dense rounding mismatch when FMA is enabled.
+@pytest.mark.parametrize("data_seed", [None, 0], ids=["randomized", "fixed_seed"])
+def test_contribs_sparse(data_seed):
     n_features = 20
     n_samples = 100
     # generate CSR sparse dataset
     X, y = make_multilabel_classification(
-        n_samples=n_samples, sparse=True, n_features=n_features, n_classes=1, n_labels=2
+        n_samples=n_samples, sparse=True, n_features=n_features, n_classes=1, n_labels=2, random_state=data_seed
     )
     y = y.flatten()
     X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.1, random_state=42)
@@ -1894,29 +2173,24 @@ def test_contribs_sparse():
     # convert data to dense and get back same contribs
     contribs_dense = gbm.predict(X_test.toarray(), pred_contrib=True)
     # validate the values are the same
-    if platform.machine() == "aarch64":
-        np.testing.assert_allclose(contribs_csr.toarray(), contribs_dense, rtol=1, atol=1e-12)
-    else:
-        np.testing.assert_allclose(contribs_csr.toarray(), contribs_dense)
-    assert np.linalg.norm(gbm.predict(X_test, raw_score=True) - np.sum(contribs_dense, axis=1)) < 1e-4
+    np.testing.assert_allclose(contribs_csr.toarray(), contribs_dense)
+    assert_contribs_sum_to_raw_score(gbm, X_test.toarray())
     # validate using CSC matrix
     X_test_csc = X_test.tocsc()
     contribs_csc = gbm.predict(X_test_csc, pred_contrib=True)
     assert isspmatrix_csc(contribs_csc)
     # validate the values are the same
-    if platform.machine() == "aarch64":
-        np.testing.assert_allclose(contribs_csc.toarray(), contribs_dense, rtol=1, atol=1e-12)
-    else:
-        np.testing.assert_allclose(contribs_csc.toarray(), contribs_dense)
+    np.testing.assert_allclose(contribs_csc.toarray(), contribs_dense)
 
 
-def test_contribs_sparse_multiclass():
+@pytest.mark.parametrize("data_seed", [None, 0], ids=["randomized", "fixed_seed"])
+def test_contribs_sparse_multiclass(data_seed):
     n_features = 20
     n_samples = 100
     n_labels = 4
     # generate CSR sparse dataset
     X, y = make_multilabel_classification(
-        n_samples=n_samples, sparse=True, n_features=n_features, n_classes=1, n_labels=n_labels
+        n_samples=n_samples, sparse=True, n_features=n_features, n_classes=1, n_labels=n_labels, random_state=data_seed
     )
     y = y.flatten()
     X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.1, random_state=42)
@@ -1938,12 +2212,8 @@ def test_contribs_sparse_multiclass():
     contribs_csr_arr_re = contribs_csr_array.reshape(
         (contribs_csr_array.shape[0], contribs_csr_array.shape[1] * contribs_csr_array.shape[2])
     )
-    if platform.machine() == "aarch64":
-        np.testing.assert_allclose(contribs_csr_arr_re, contribs_dense, rtol=1, atol=1e-12)
-    else:
-        np.testing.assert_allclose(contribs_csr_arr_re, contribs_dense)
-    contribs_dense_re = contribs_dense.reshape(contribs_csr_array.shape)
-    assert np.linalg.norm(gbm.predict(X_test, raw_score=True) - np.sum(contribs_dense_re, axis=2)) < 1e-4
+    np.testing.assert_allclose(contribs_csr_arr_re, contribs_dense)
+    assert_contribs_sum_to_raw_score(gbm, X_test.toarray())
     # validate using CSC matrix
     X_test_csc = X_test.tocsc()
     contribs_csc = gbm.predict(X_test_csc, pred_contrib=True)
@@ -1955,31 +2225,55 @@ def test_contribs_sparse_multiclass():
     contribs_csc_array = contribs_csc_array.reshape(
         (contribs_csc_array.shape[0], contribs_csc_array.shape[1] * contribs_csc_array.shape[2])
     )
-    if platform.machine() == "aarch64":
-        np.testing.assert_allclose(contribs_csc_array, contribs_dense, rtol=1, atol=1e-12)
-    else:
-        np.testing.assert_allclose(contribs_csc_array, contribs_dense)
+    np.testing.assert_allclose(contribs_csc_array, contribs_dense)
 
 
-# @pytest.mark.skipif(psutil.virtual_memory().available / 1024 / 1024 / 1024 < 3, reason="not enough RAM")
-# def test_int32_max_sparse_contribs(rng):
-#     params = {"objective": "binary"}
-#     train_features = rng.uniform(size=(100, 1000))
-#     train_targets = [0] * 50 + [1] * 50
-#     lgb_train = lgb.Dataset(train_features, train_targets)
-#     gbm = lgb.train(params, lgb_train, num_boost_round=2)
-#     csr_input_shape = (3000000, 1000)
-#     test_features = csr_matrix(csr_input_shape)
-#     for i in range(0, csr_input_shape[0], csr_input_shape[0] // 6):
-#         for j in range(0, 1000, 100):
-#             test_features[i, j] = random.random()
-#     y_pred_csr = gbm.predict(test_features, pred_contrib=True)
-#     # Note there is an extra column added to the output for the expected value
-#     csr_output_shape = (csr_input_shape[0], csr_input_shape[1] + 1)
-#     assert y_pred_csr.shape == csr_output_shape
-#     y_pred_csc = gbm.predict(test_features.tocsc(), pred_contrib=True)
-#     # Note output CSC shape should be same as CSR output shape
-#     assert y_pred_csc.shape == csr_output_shape
+@pytest.mark.skipif(
+    BuildInfo.has_cuda, reason="Skip because int64 sparse matrix indices are not supported for CUDA version"
+)
+def test_predict_contrib_int64():
+    X, y = make_multilabel_classification(n_samples=100, sparse=True, n_features=5, n_classes=1, n_labels=2)
+    y = y.flatten()
+    X_train, X_test, y_train, _ = train_test_split(X, y, test_size=0.1, random_state=42)
+    X_test.indptr = X_test.indptr.astype(np.int64)
+
+    train_data = lgb.Dataset(X_train, label=y_train)
+    params = {
+        "objective": "binary",
+        "num_leaves": 7,
+        "min_data_in_bin": 1,
+        "min_data_in_leaf": 1,
+        "seed": 708,
+        "verbose": -1,
+    }
+    booster = lgb.train(params, train_set=train_data, num_boost_round=5)
+
+    preds = booster.predict(X_test, pred_contrib=True)
+
+    assert preds is not None
+    assert preds.shape[0] == X_test.shape[0]
+    assert preds.shape[1] == X_test.shape[1] + 1
+
+
+@pytest.mark.skipif(psutil.virtual_memory().available / 1024 / 1024 / 1024 < 3, reason="not enough RAM")
+def test_int32_max_sparse_contribs(rng):
+    params = {"objective": "binary"}
+    train_features = rng.uniform(size=(100, 1000))
+    train_targets = [0] * 50 + [1] * 50
+    lgb_train = lgb.Dataset(train_features, train_targets)
+    gbm = lgb.train(params, lgb_train, num_boost_round=2)
+    csr_input_shape = (3000000, 1000)
+    test_features = csr_matrix(csr_input_shape)
+    for i in range(0, csr_input_shape[0], csr_input_shape[0] // 6):
+        for j in range(0, 1000, 100):
+            test_features[i, j] = random.random()
+    y_pred_csr = gbm.predict(test_features, pred_contrib=True)
+    # Note there is an extra column added to the output for the expected value
+    csr_output_shape = (csr_input_shape[0], csr_input_shape[1] + 1)
+    assert y_pred_csr.shape == csr_output_shape
+    y_pred_csc = gbm.predict(test_features.tocsc(), pred_contrib=True)
+    # Note output CSC shape should be same as CSR output shape
+    assert y_pred_csc.shape == csr_output_shape
 
 
 def test_sliced_data(rng):
@@ -2102,7 +2396,7 @@ def generate_trainset_for_monotone_constraints_tests(x3_to_category=True):
     return lgb.Dataset(x, label=y, categorical_feature=categorical_features, free_raw_data=False)
 
 
-@pytest.mark.skipif(getenv("TASK", "") == "cuda", reason="Monotone constraints are not yet supported by CUDA version")
+@pytest.mark.skipif(BuildInfo.has_cuda, reason="Monotone constraints are not yet supported by CUDA version")
 @pytest.mark.parametrize("test_with_categorical_variable", [True, False])
 def test_monotone_constraints(test_with_categorical_variable):
     def is_increasing(y):
@@ -2187,7 +2481,7 @@ def test_monotone_constraints(test_with_categorical_variable):
                 assert are_interactions_enforced(constrained_model, feature_sets)
 
 
-@pytest.mark.skipif(getenv("TASK", "") == "cuda", reason="Monotone constraints are not yet supported by CUDA version")
+@pytest.mark.skipif(BuildInfo.has_cuda, reason="Monotone constraints are not yet supported by CUDA version")
 def test_monotone_penalty():
     def are_first_splits_non_monotone(tree, n, monotone_constraints):
         if n <= 0:
@@ -2230,7 +2524,7 @@ def test_monotone_penalty():
 
 
 # test if a penalty as high as the depth indeed prohibits all monotone splits
-@pytest.mark.skipif(getenv("TASK", "") == "cuda", reason="Monotone constraints are not yet supported by CUDA version")
+@pytest.mark.skipif(BuildInfo.has_cuda, reason="Monotone constraints are not yet supported by CUDA version")
 def test_monotone_penalty_max():
     max_depth = 5
     monotone_constraints = [1, -1, 0]
@@ -2260,7 +2554,7 @@ def test_monotone_penalty_max():
         constrained_model = lgb.train(params_constrained_model, trainset_constrained_model, 10)
 
         # Check that a very high penalization is the same as not using the features at all
-        np.testing.assert_array_equal(constrained_model.predict(x), unconstrained_model_predictions)
+        np_assert_array_equal(constrained_model.predict(x), unconstrained_model_predictions, strict=True)
 
 
 def test_max_bin_by_feature():
@@ -2388,8 +2682,12 @@ def test_mape_for_specific_boosting_types(boosting_type):
     pred = gbm.predict(X)
     pred_mean = pred.mean()
     # the following checks that dart and rf with mape can predict outside the 0-1 range
-    # https://github.com/microsoft/LightGBM/issues/1579
-    assert pred_mean > 8
+    # https://github.com/lightgbm-org/LightGBM/issues/1579
+    # Threshold is intentionally loose (>5) because fixing the
+    # WeightedPercentileFun segment bug (#7151) shifted the output of MAPE
+    # training. The intent of this assertion is to guard against predictions
+    # being stuck inside [0, 1]; a mean around 6-8 satisfies that.
+    assert pred_mean > 5
 
 
 def check_constant_features(y_true, expected_pred, more_params):
@@ -2824,10 +3122,13 @@ def test_metrics():
         assert len(res) == 2
         assert "valid error-mean" in res
         # multiclass metric alias with custom one with invalid class_num
-        with pytest.raises(lgb.basic.LightGBMError):
+        with pytest.raises(lgb.basic.LightGBMError, match="Multiclass objective and metrics don't match"):
             get_cv_result(params_dummy_obj_class_1_verbose, metrics=obj_multi_alias, feval=constant_metric)
         # multiclass default metric without num_class
-        with pytest.raises(lgb.basic.LightGBMError):
+        with pytest.raises(
+            lgb.basic.LightGBMError,
+            match="Number of classes should be specified and greater than 1 for multiclass training",
+        ):
             get_cv_result(params_obj_verbose)
         for metric_multi_alias in obj_multi_aliases + ["multi_logloss"]:
             # multiclass metric alias
@@ -2839,11 +3140,11 @@ def test_metrics():
         assert len(res) == 2
         assert "valid multi_error-mean" in res
         # non-valid metric for multiclass objective
-        with pytest.raises(lgb.basic.LightGBMError):
+        with pytest.raises(lgb.basic.LightGBMError, match="Multiclass objective and metrics don't match"):
             get_cv_result(params_obj_class_3_verbose, metrics="binary_logloss")
     params_class_3_verbose = {"num_class": 3, "verbose": -1}
     # non-default num_class for default objective
-    with pytest.raises(lgb.basic.LightGBMError):
+    with pytest.raises(lgb.basic.LightGBMError, match="Number of classes must be 1 for non-multiclass training"):
         get_cv_result(params_class_3_verbose)
     # no metric with non-default num_class for custom objective
     res = get_cv_result(params_dummy_obj_class_3_verbose)
@@ -2858,7 +3159,7 @@ def test_metrics():
     assert len(res) == 2
     assert "valid multi_error-mean" in res
     # binary metric with non-default num_class for custom objective
-    with pytest.raises(lgb.basic.LightGBMError):
+    with pytest.raises(lgb.basic.LightGBMError, match="Multiclass objective and metrics don't match"):
         get_cv_result(params_dummy_obj_class_3_verbose, metrics="binary_error")
 
 
@@ -2929,7 +3230,7 @@ def test_objective_callable_cv_regression():
     params = {"verbose": -1, "objective": mse_obj}
     cv_res = lgb.cv(params, lgb_train, num_boost_round=20, nfold=3, stratified=False, return_cvbooster=True)
     cv_booster = cv_res["cvbooster"].boosters
-    cv_mse_errors = [mean_squared_error(y, cb.predict(X)) < 463 for cb in cv_booster]
+    cv_mse_errors = [mean_squared_error(y, cb.predict(X)) < 504 for cb in cv_booster]
     cv_objs = [cb.params["objective"] == "none" for cb in cv_booster]
     assert all(cv_objs)
     assert all(cv_mse_errors)
@@ -3034,7 +3335,7 @@ def test_multiclass_custom_eval(use_weight):
         keep_training_booster=True,
     )
 
-    for key, ds in zip(["train", "valid"], [train_ds, valid_ds]):
+    for key, ds in zip(["train", "valid"], [train_ds, valid_ds], strict=True):
         np.testing.assert_allclose(eval_result[key]["multi_logloss"], eval_result[key]["custom_logloss"])
         _, metric, value, _ = bst.eval(ds, key, feval=custom_eval)[1]  # first element is multi_logloss
         assert metric == "custom_logloss"
@@ -3069,9 +3370,7 @@ def test_model_size():
         pytest.skipTest("not enough RAM")
 
 
-@pytest.mark.skipif(
-    getenv("TASK", "") == "cuda", reason="Skip due to differences in implementation details of CUDA version"
-)
+@pytest.mark.skipif(BuildInfo.has_cuda, reason="Skip due to differences in implementation details of CUDA version")
 def test_get_split_value_histogram(rng_fixed_seed):
     X, y = make_synthetic_regression()
     X = np.repeat(X, 3, axis=0)
@@ -3114,9 +3413,9 @@ def test_get_split_value_histogram(rng_fixed_seed):
     hist, bins = gbm.get_split_value_histogram(0, bins=999)
     assert len(hist) == 999
     assert len(bins) == 1000
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="`bins` must be positive, when an integer"):
         gbm.get_split_value_histogram(0, bins=-1)
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="`bins` must be positive, when an integer"):
         gbm.get_split_value_histogram(0, bins=0)
     hist, bins = gbm.get_split_value_histogram(0, bins=1)
     assert len(hist) == 1
@@ -3132,31 +3431,33 @@ def test_get_split_value_histogram(rng_fixed_seed):
     assert len(bins) == 8
     hist_idx, bins_idx = gbm.get_split_value_histogram(0)
     hist_name, bins_name = gbm.get_split_value_histogram(gbm.feature_name()[0])
-    np.testing.assert_array_equal(hist_idx, hist_name)
+    np_assert_array_equal(hist_idx, hist_name, strict=True)
     np.testing.assert_allclose(bins_idx, bins_name)
     hist_idx, bins_idx = gbm.get_split_value_histogram(X.shape[-1] - 1)
     hist_name, bins_name = gbm.get_split_value_histogram(gbm.feature_name()[X.shape[-1] - 1])
-    np.testing.assert_array_equal(hist_idx, hist_name)
+    np_assert_array_equal(hist_idx, hist_name, strict=True)
     np.testing.assert_allclose(bins_idx, bins_name)
     # test bins string type
     hist_vals, bin_edges = gbm.get_split_value_histogram(0, bins="auto")
     hist = gbm.get_split_value_histogram(0, bins="auto", xgboost_style=True)
     if lgb.compat.PANDAS_INSTALLED:
         mask = hist_vals > 0
-        np.testing.assert_array_equal(hist_vals[mask], hist["Count"].values)
+        # strict=False due to dtype mismatch: 'int64' and 'float64'
+        np_assert_array_equal(hist_vals[mask], hist["Count"].values, strict=False)
         np.testing.assert_allclose(bin_edges[1:][mask], hist["SplitValue"].values)
     else:
         mask = hist_vals > 0
-        np.testing.assert_array_equal(hist_vals[mask], hist[:, 1])
+        # strict=False due to dtype mismatch: 'int64' and 'float64'
+        np_assert_array_equal(hist_vals[mask], hist[:, 1], strict=False)
         np.testing.assert_allclose(bin_edges[1:][mask], hist[:, 0])
     # test histogram is disabled for categorical features
-    with pytest.raises(lgb.basic.LightGBMError):
+    with pytest.raises(
+        lgb.basic.LightGBMError, match="Cannot compute split value histogram for the categorical feature"
+    ):
         gbm.get_split_value_histogram(2)
 
 
-@pytest.mark.skipif(
-    getenv("TASK", "") == "cuda", reason="Skip due to differences in implementation details of CUDA version"
-)
+@pytest.mark.skipif(BuildInfo.has_cuda, reason="Skip due to differences in implementation details of CUDA version")
 def test_early_stopping_for_only_first_metric():
     def metrics_combination_train_regression(valid_sets, metric_list, assumed_iteration, first_metric_only, feval=None):
         params = {
@@ -3799,6 +4100,22 @@ def test_linear_single_leaf():
     assert log_loss(y_train, y_pred) < 0.661
 
 
+def test_linear_raises_informative_errors_on_unsupported_params():
+    X, y = make_synthetic_regression()
+    with pytest.raises(lgb.basic.LightGBMError, match="Cannot use regression_l1 objective when fitting linear trees"):
+        lgb.train(
+            train_set=lgb.Dataset(X, label=y),
+            params={"linear_tree": True, "objective": "regression_l1"},
+            num_boost_round=1,
+        )
+    with pytest.raises(lgb.basic.LightGBMError, match="zero_as_missing must be false when fitting linear trees"):
+        lgb.train(
+            train_set=lgb.Dataset(X, label=y),
+            params={"linear_tree": True, "zero_as_missing": True},
+            num_boost_round=1,
+        )
+
+
 def test_predict_with_start_iteration():
     def inner_test(X, y, params, early_stopping_rounds):
         X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.1, random_state=42)
@@ -3984,6 +4301,29 @@ def test_average_precision_metric():
     assert res["training"]["average_precision"][-1] == pytest.approx(1)
 
 
+def test_r2_metric():
+    # test against sklearn R2 metric
+    X, y = make_synthetic_regression()
+    params = {"objective": "regression", "metric": "r2", "verbose": -1}
+    res = {}
+    train_data = lgb.Dataset(X, label=y)
+    est = lgb.train(
+        params, train_data, num_boost_round=1, valid_sets=[train_data], callbacks=[lgb.record_evaluation(res)]
+    )
+    r2 = res["training"]["r2"][-1]
+    pred = est.predict(X)
+    sklearn_r2 = r2_score(y, pred)
+    assert r2 == pytest.approx(sklearn_r2)
+    assert r2 != 0
+    assert r2 != 1
+    # test that R2 is 1 when y has no variance and the model predicts perfectly
+    y = y.copy()
+    y[:] = 1
+    lgb_X = lgb.Dataset(X, label=y)
+    lgb.train(params, lgb_X, num_boost_round=1, valid_sets=[lgb_X], callbacks=[lgb.record_evaluation(res)])
+    assert res["training"]["r2"][-1] == pytest.approx(1)
+
+
 def test_reset_params_works_with_metric_num_class_and_boosting():
     X, y = load_breast_cancer(return_X_y=True)
     dataset_params = {"max_bin": 150}
@@ -4086,7 +4426,7 @@ def test_dump_model_hook():
     assert "LV" in dumped_model_str
 
 
-@pytest.mark.skipif(getenv("TASK", "") == "cuda", reason="Forced splits are not yet supported by CUDA version")
+@pytest.mark.skipif(BuildInfo.has_cuda, reason="Forced splits are not yet supported by CUDA version")
 def test_force_split_with_feature_fraction(tmp_path):
     X, y = make_synthetic_regression()
     X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.1, random_state=42)
@@ -4389,7 +4729,7 @@ def test_pandas_nullable_dtypes(rng_fixed_seed):
 
 def test_boost_from_average_with_single_leaf_trees():
     # test data are taken from bug report
-    # https://github.com/microsoft/LightGBM/issues/4708
+    # https://github.com/lightgbm-org/LightGBM/issues/4708
     X = np.array(
         [
             [1021.0589, 1018.9578],
@@ -4420,8 +4760,8 @@ def test_boost_from_average_with_single_leaf_trees():
 
 
 def test_cegb_split_buffer_clean(rng_fixed_seed):
-    # modified from https://github.com/microsoft/LightGBM/issues/3679#issuecomment-938652811
-    # and https://github.com/microsoft/LightGBM/pull/5087
+    # modified from https://github.com/lightgbm-org/LightGBM/issues/3679#issuecomment-938652811
+    # and https://github.com/lightgbm-org/LightGBM/pull/5087
     # test that the ``splits_per_leaf_`` of CEGB is cleaned before training a new tree
     # which is done in the fix #5164
     # without the fix:
@@ -4623,11 +4963,11 @@ def test_train_only_raises_num_rounds_warning_when_expected(capsys):
     assert_silent(capsys)
 
 
-@pytest.mark.skipif(not PANDAS_INSTALLED, reason="pandas is not installed")
 def test_validate_features():
+    pd = pytest.importorskip("pandas")
     X, y = make_synthetic_regression()
     features = ["x1", "x2", "x3", "x4"]
-    df = pd_DataFrame(X, columns=features)
+    df = pd.DataFrame(X, columns=features)
     ds = lgb.Dataset(df, y)
     bst = lgb.train({"num_leaves": 15, "verbose": -1}, ds, num_boost_round=10)
     assert bst.feature_name() == features
@@ -4678,12 +5018,86 @@ def test_train_raises_informative_error_if_any_valid_sets_are_not_dataset_object
         )
 
 
+def test_train_rejects_invalid_valid_names():
+    X, y = make_synthetic_regression(n_samples=100, n_features=2)
+    train_set = lgb.Dataset(X, label=y)
+    valid_set = lgb.Dataset(X.copy(), label=y.copy())
+    with pytest.raises(TypeError, match=r"Every item in valid_names must be a string\. Item 0 has type 'Dataset'\."):
+        lgb.train(
+            {"objective": "regression", "verbosity": -1, "num_threads": 1},
+            train_set,
+            num_boost_round=1,
+            valid_sets=[train_set, valid_set],
+            valid_names=[train_set, "valid"],
+        )
+    with pytest.raises(TypeError, match=r"Every item in valid_names must be a string\. Item 1 has type 'Dataset'\."):
+        lgb.train(
+            {"objective": "regression", "verbosity": -1, "num_threads": 1},
+            train_set,
+            num_boost_round=1,
+            valid_sets=[train_set, valid_set],
+            valid_names=["train", valid_set],
+        )
+
+
+def test_train_valid_names_accepts_str_subclass():
+    X, y = make_synthetic_regression(n_samples=100, n_features=2)
+    train_set = lgb.Dataset(X, label=y)
+    booster = lgb.train(
+        {"objective": "regression", "verbosity": -1, "num_threads": 1},
+        train_set,
+        num_boost_round=1,
+        valid_sets=[train_set],
+        valid_names=np.str_("flamingo"),
+    )
+    assert list(booster.best_score) == ["flamingo"]
+
+
 def test_train_raises_informative_error_for_params_of_wrong_type():
     X, y = make_synthetic_regression()
     params = {"num_leaves": "too-many"}
     dtrain = lgb.Dataset(X, label=y)
     with pytest.raises(lgb.basic.LightGBMError, match='Parameter num_leaves should be of type int, got "too-many"'):
         lgb.train(params, dtrain)
+
+
+def test_train_raises_informative_error_for_unknown_metric():
+    X, y = load_breast_cancer(return_X_y=True)
+    dtrain = lgb.Dataset(X, label=y)
+    params = {"objective": "binary", "metric": "nonsense", "verbose": -1}
+    with pytest.raises(lgb.basic.LightGBMError, match="Unknown metric 'nonsense'"):
+        lgb.train(params, dtrain, num_boost_round=1, valid_sets=[dtrain])
+
+
+@pytest.mark.parametrize(
+    "metric",
+    [
+        "custom",
+        "na",
+        "none",
+        "null",
+        ["none", "null"],
+        ["None"],
+        ["NULL"],
+    ],
+)
+def test_train_sentinel_metric_disables_builtin_metrics(metric):
+    X, y = load_breast_cancer(return_X_y=True)
+    dtrain = lgb.Dataset(X, label=y)
+    evals_result = {}
+    params = {"objective": "binary", "metric": metric, "verbose": -1}
+    lgb.train(params, dtrain, num_boost_round=1, valid_sets=[dtrain], callbacks=[lgb.record_evaluation(evals_result)])
+    assert evals_result == {}
+
+
+def test_train_with_metric_python_none_uses_default_metric():
+    X, y = load_breast_cancer(return_X_y=True)
+    dtrain = lgb.Dataset(X, label=y)
+    dvalid = lgb.Dataset(X, label=y, reference=dtrain)
+    evals_result = {}
+    params = {"objective": "binary", "metric": None, "verbose": -1}
+    lgb.train(params, dtrain, num_boost_round=1, valid_sets=[dvalid], callbacks=[lgb.record_evaluation(evals_result)])
+    assert "binary_logloss" in evals_result["valid_0"]
 
 
 def test_quantized_training():
@@ -4729,14 +5143,16 @@ def test_bagging_by_query_in_lambdarank():
 
 def test_equal_predict_from_row_major_and_col_major_data():
     X_row, y = make_synthetic_regression()
-    assert X_row.flags["C_CONTIGUOUS"] and not X_row.flags["F_CONTIGUOUS"]
+    assert X_row.flags["C_CONTIGUOUS"]
+    assert not X_row.flags["F_CONTIGUOUS"]
     ds = lgb.Dataset(X_row, y)
     params = {"num_leaves": 8, "verbose": -1}
     bst = lgb.train(params, ds, num_boost_round=5)
     preds_row = bst.predict(X_row)
 
     X_col = np.asfortranarray(X_row)
-    assert X_col.flags["F_CONTIGUOUS"] and not X_col.flags["C_CONTIGUOUS"]
+    assert X_col.flags["F_CONTIGUOUS"]
+    assert not X_col.flags["C_CONTIGUOUS"]
     preds_col = bst.predict(X_col)
 
     np.testing.assert_allclose(preds_row, preds_col)

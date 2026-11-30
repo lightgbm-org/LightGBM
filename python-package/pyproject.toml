@@ -3,79 +3,82 @@
 classifiers = [
     "Development Status :: 5 - Production/Stable",
     "Intended Audience :: Science/Research",
-    "License :: OSI Approved :: MIT License",
     "Natural Language :: English",
     "Operating System :: MacOS",
     "Operating System :: Microsoft :: Windows",
     "Operating System :: POSIX",
     "Operating System :: Unix",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.7",
-    "Programming Language :: Python :: 3.8",
-    "Programming Language :: Python :: 3.9",
-    "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
     "Topic :: Scientific/Engineering :: Artificial Intelligence"
 ]
 dependencies = [
-    "numpy>=1.17.0",
+    "narwhals>=2.26",
+    "numpy>=1.21.3",
     "scipy"
 ]
 description = "LightGBM Python-package"
-license = {file = "LICENSE"}
+license = "MIT"
+license-files = [
+    "LICENSE"
+]
 maintainers = [
   {name = "Yu Shi", email = "yushi@microsoft.com"}
 ]
 name = "lightgbm"
 readme = "README.rst"
-requires-python = ">=3.7"
-version = "4.6.0.99"
+requires-python = ">=3.11"
+version = "4.7.0.99"
 
 [project.optional-dependencies]
 arrow = [
-    "cffi>=1.15.1",
-    "pyarrow>=6.0.1"
+    "narwhals[pyarrow]",
+    "pyarrow>=16.0.0"
 ]
 dask = [
-    "dask[array,dataframe,distributed]>=2.0.0",
-    "pandas>=0.24.0"
+    "dask[array,dataframe,distributed]>=2024.4.1",
+    "narwhals[pandas]",
+    "pandas>=1.3.4"
 ]
 pandas = [
-    "pandas>=0.24.0"
+    "narwhals[pandas]",
+    "pandas>=1.3.4"
+]
+plotting = [
+    "graphviz",
+    "matplotlib"
+]
+polars = [
+    "narwhals[polars]",
+    "polars>=1.0.0"
 ]
 scikit-learn = [
-    "scikit-learn>=0.24.2"
+    "scikit-learn>=1.0.2"
 ]
 
 [project.urls]
-homepage = "https://github.com/microsoft/LightGBM"
+homepage = "https://github.com/lightgbm-org/LightGBM"
 documentation = "https://lightgbm.readthedocs.io/en/latest/"
-repository = "https://github.com/microsoft/LightGBM.git"
-changelog = "https://github.com/microsoft/LightGBM/releases"
+repository = "https://github.com/lightgbm-org/LightGBM.git"
+changelog = "https://github.com/lightgbm-org/LightGBM/releases"
 
 # start:build-system
 [build-system]
 
-requires = ["scikit-build-core>=0.10.1"]
+requires = ["scikit-build-core>=0.11.0"]
 build-backend = "scikit_build_core.build"
 
 # based on https://github.com/scikit-build/scikit-build-core#configuration
 [tool.scikit-build]
-
-cmake.version = "CMakeLists.txt"
 ninja.version = ">=1.11"
 ninja.make-fallback = true
-cmake.args = [
-    "-D__BUILD_FOR_PYTHON:BOOL=ON"
-]
 build.verbose = false
-cmake.build-type = "Release"
 build.targets = ["_lightgbm"]
-# stripping binaries should be turned back on once this is fixed:
-# https://github.com/jameslamb/pydistcheck/issues/235
-install.strip = false
+install.strip = true
 logging.level = "INFO"
 sdist.reproducible = true
 wheel.py-api = "py3"
@@ -83,12 +86,76 @@ experimental = false
 strict-config = false
 minimum-version = "build-system.requires"
 
+[tool.scikit-build.cmake]
+version = "CMakeLists.txt"
+build-type = "Release"
+
+[tool.scikit-build.cmake.define]
+__BUILD_FOR_PYTHON = "ON"
+
 # end:build-system
 
 [tool.mypy]
 disallow_untyped_defs = true
-exclude = 'build/*|compile/*|docs/*|examples/*|external_libs/*|lightgbm-python/*|tests/*'
+exclude = 'build/*|compile/*|docs/*|examples/*|external_libs/*|lightgbm-python/*|.pixi/*|tests/*'
 ignore_missing_imports = true
+
+[tool.numpydoc_validation]
+checks = [
+    # report on all checks, except those listed after "all"
+    "all",
+    # "No extended summary found"
+    "ES01",
+    # "No examples section found"
+    "EX01",
+    # "Found unknown section "Note"
+    # (false positive because this project uses 'napoleon')
+    "GL06",
+    # "Sections are in the wrong order"
+    "GL07",
+    # "The object does not have a docstring"
+    "GL08",
+    # "Parameters not documented"
+    # This is raised for every function with a docstring, even if that docstring does not have a 'Parameters' section.
+    # 'pydoclint' raises a similar warning but only for docstrings with a 'Parameters' section, so we just rely on that.
+    "PR01",
+    # "No Returns section found"
+    "RT01",
+    # "The first line of the Returns section should contain only the type, unless multiple values are returned"
+    "RT02",
+    # "See Also section not found"
+    "SA01",
+]
+exclude_files = [
+    '^examples/.*',
+    '^tests/.*',
+]
+
+[tool.pydoclint]
+allow_init_docstring = true
+check_arg_defaults = false
+check_arg_order = true
+check_return_types = false
+exclude = '^examples/|^tests/'
+
+# look for 'noqa:' statements on the closing triple quotes of the docstring
+# TODO(jameslamb): may be able to remove this when https://github.com/jsh9/pydoclint/issues/228 is resolved
+native_mode_noqa_location = 'docstring'
+
+# avoid warnings like
+# 'DOC501: Function `plot_metric` has raise statements, but the docstring does not have a "Raises" section'
+skip_checking_raises = true
+
+style = "numpy"
+
+[tool.rstcheck]
+report_level = "WARNING"
+ignore_directives = [
+    "autoclass",
+    "autofunction",
+    "autosummary",
+    "doxygenfile"
+]
 
 [tool.ruff]
 exclude = [
@@ -100,7 +167,7 @@ exclude = [
 line-length = 120
 
 # this should be set to the oldest version of python LightGBM supports
-target-version = "py37"
+target-version = "py311"
 
 [tool.ruff.format]
 docstring-code-format = false
@@ -133,7 +200,9 @@ ignore = [
     # (pylint) for loop variable overwritten by assignment target
     "PLW2901",
     # (pylint) use 'elif' instead of 'else' then 'if', to reduce indentation
-    "PLR5501"
+    "PLR5501",
+    # (flake8-pytest-style) `scope='function'` is implied in `@pytest.fixture()`
+    "PT003"
 ]
 select = [
     # flake8-bugbear
@@ -152,8 +221,12 @@ select = [
     "NPY",
     # pylint
     "PL",
+    # flake8-pytest-style
+    "PT",
     # flake8-return: unnecessary assignment before return
     "RET504",
+    # flake8-return: superfluous-else-raise
+    "RET506",
     # flake8-simplify: use dict.get() instead of an if-else block
     "SIM401",
     # flake8-print
@@ -162,7 +235,18 @@ select = [
     "W",
 ]
 
+[tool.ruff.lint.flake8-pytest-style]
+raises-extend-require-match-for = ["*Exception", "*Error"]
+
 [tool.ruff.lint.per-file-ignores]
+".ci/*" = [
+    # pydocstyle
+    "D"
+]
+".ci/create-nuget.py" = [
+    # (flake8-print) flake8-print
+    "T201"
+]
 "docs/conf.py" = [
     # (flake8-bugbear) raise exceptions with "raise ... from err"
     "B904",
@@ -182,6 +266,8 @@ select = [
 "tests/*" = [
     # (flake8-bugbear) Found useless expression
     "B018",
+    # (pycodestyle) Module level import not at top of file
+    "E402",
     # pydocstyle
     "D",
     # flake8-print

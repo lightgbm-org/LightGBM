@@ -765,6 +765,52 @@ test_that("lgb.train() raises an informative error for unrecognized objectives",
   }, regexp = "Unknown objective type name: not_a_real_objective")
 })
 
+test_that("lgb.train() raises an informative error for unrecognized metrics", {
+  dtrain <- lgb.Dataset(
+    data = train$data
+    , label = train$label
+    , params = list(num_threads = .LGB_MAX_THREADS)
+  )
+  expect_error({
+    capture.output({
+      bst <- lgb.train(
+        data = dtrain
+        , valids = list(valid = dtrain)
+        , params = list(
+          objective = "binary"
+          , metric = "nonsense"
+          , verbosity = .LGB_VERBOSITY
+          , num_threads = .LGB_MAX_THREADS
+          , num_iterations = 2L
+        )
+      )
+    }, type = "message")
+  }, regexp = "Unknown metric 'nonsense'")
+})
+
+test_that("lgb.cv() raises an informative error for unrecognized metrics", {
+  dtrain <- lgb.Dataset(
+    data = train$data
+    , label = train$label
+    , params = list(num_threads = .LGB_MAX_THREADS)
+  )
+  expect_error({
+    capture.output({
+      bst <- lgb.cv(
+        data = dtrain
+        , params = list(
+          objective = "binary"
+          , metric = "nonsense"
+          , verbosity = .LGB_VERBOSITY
+          , num_threads = .LGB_MAX_THREADS
+        )
+        , nfold = 2L
+        , nrounds = 2L
+      )
+    }, type = "message")
+  }, regexp = "Unknown metric 'nonsense'")
+})
+
 test_that("lgb.train() respects parameter aliases for objective", {
   nrounds <- 3L
   dtrain <- lgb.Dataset(
@@ -2571,7 +2617,7 @@ test_that("lgb.train() works with linear learners even if Dataset has missing va
   set.seed(708L)
   .new_dataset <- function() {
     values <- rnorm(100L)
-    values[sample(seq_len(length(values)), size = 10L)] <- NA_real_
+    values[sample(seq_along(values), size = 10L)] <- NA_real_
     X <- matrix(
       data = sample(values, size = 100L)
       , ncol = 1L
@@ -2619,7 +2665,7 @@ test_that("lgb.train() works with linear learners, bagging, and a Dataset that h
   set.seed(708L)
   .new_dataset <- function() {
     values <- rnorm(100L)
-    values[sample(seq_len(length(values)), size = 10L)] <- NA_real_
+    values[sample(seq_along(values), size = 10L)] <- NA_real_
     X <- matrix(
       data = sample(values, size = 100L)
       , ncol = 1L

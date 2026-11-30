@@ -2,8 +2,8 @@
  * Copyright (c) 2016 Microsoft Corporation. All rights reserved.
  * Licensed under the MIT License. See LICENSE file in the project root for license information.
  */
-#ifndef LIGHTGBM_TREELEARNER_SPLIT_INFO_HPP_
-#define LIGHTGBM_TREELEARNER_SPLIT_INFO_HPP_
+#ifndef LIGHTGBM_SRC_TREELEARNER_SPLIT_INFO_HPP_
+#define LIGHTGBM_SRC_TREELEARNER_SPLIT_INFO_HPP_
 
 #include <LightGBM/meta.h>
 
@@ -139,11 +139,11 @@ struct SplitInfo {
     double local_gain = this->gain;
     double other_gain = si.gain;
     // replace nan with -inf
-    if (local_gain == NAN) {
+    if (std::isnan(local_gain)) {
       local_gain = kMinScore;
     }
     // replace nan with -inf
-    if (other_gain == NAN) {
+    if (std::isnan(other_gain)) {
       other_gain = kMinScore;
     }
     if (local_gain != other_gain) {
@@ -169,11 +169,11 @@ struct SplitInfo {
     double local_gain = this->gain;
     double other_gain = si.gain;
     // replace nan with -inf
-    if (local_gain == NAN) {
+    if (std::isnan(local_gain)) {
       local_gain = kMinScore;
     }
     // replace nan with -inf
-    if (other_gain == NAN) {
+    if (std::isnan(other_gain)) {
       other_gain = kMinScore;
     }
     if (local_gain != other_gain) {
@@ -234,11 +234,11 @@ struct LightSplitInfo {
     double local_gain = this->gain;
     double other_gain = si.gain;
     // replace nan with -inf
-    if (local_gain == NAN) {
+    if (std::isnan(local_gain)) {
       local_gain = kMinScore;
     }
     // replace nan with -inf
-    if (other_gain == NAN) {
+    if (std::isnan(other_gain)) {
       other_gain = kMinScore;
     }
     if (local_gain != other_gain) {
@@ -264,11 +264,11 @@ struct LightSplitInfo {
     double local_gain = this->gain;
     double other_gain = si.gain;
     // replace nan with -inf
-    if (local_gain == NAN) {
+    if (std::isnan(local_gain)) {
       local_gain = kMinScore;
     }
     // replace nan with -inf
-    if (other_gain == NAN) {
+    if (std::isnan(other_gain)) {
       other_gain = kMinScore;
     }
     if (local_gain != other_gain) {
@@ -291,4 +291,4 @@ struct LightSplitInfo {
 };
 
 }  // namespace LightGBM
-#endif   // LightGBM_TREELEARNER_SPLIT_INFO_HPP_
+#endif   // LIGHTGBM_SRC_TREELEARNER_SPLIT_INFO_HPP_
