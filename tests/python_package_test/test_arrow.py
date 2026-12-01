@@ -1,6 +1,8 @@
 # coding: utf-8
 from typing import Any, Dict, Optional
+from unittest import mock
 
+import narwhals.stable.v2 as nw
 import numpy as np
 import pandas as pd
 import pytest
@@ -742,6 +744,46 @@ def test_dataset_construction_with_high_cardinality_categorical_succeeds(rng):
     assert ds.num_feature() == 1
 
 
+@pytest.mark.parametrize(
+    ("num_categories", "expected_dtype"),
+    [
+        pytest.param(50, nw.Int8, id="int8"),
+        pytest.param(300, nw.Int16, id="int16"),
+    ],
+)
+def test_dataset_and_predict_use_small_integer_codes(num_categories, expected_dtype, rng):
+    categories = [f"c{i}" for i in range(num_categories)]
+    values = [categories[i % num_categories] for i in range(600)]
+    values[1] = None
+    df = pa.table(
+        {
+            "x": pa.array(rng.uniform(size=600).astype(np.float32)),
+            "unordered_col": generate_arrow_dict_array(values, categories=categories),
+            "ordered_col": generate_arrow_dict_array(values, categories=categories, ordered=True),
+        }
+    )
+    y = rng.uniform(size=600)
+
+    init_from_narwhals = lgb.Dataset._Dataset__init_from_narwhals
+    with mock.patch.object(
+        lgb.Dataset, "_Dataset__init_from_narwhals", autospec=True, side_effect=init_from_narwhals
+    ) as mock_init:
+        dataset = lgb.Dataset(df, label=y, params=dummy_dataset_params()).construct()
+    data = mock_init.call_args.kwargs["data"]
+    assert data.schema.dtypes() == [nw.Float32, expected_dtype, expected_dtype]
+    assert data.select("unordered_col", "ordered_col").head(2).rows() == [(0, 0), (None, None)]
+
+    bst = lgb.train({"verbose": -1, "min_data_in_leaf": 1}, dataset, num_boost_round=2)
+    pred_for_narwhals = lgb.basic._InnerPredictor._InnerPredictor__pred_for_narwhals
+    with mock.patch.object(
+        lgb.basic._InnerPredictor, "_InnerPredictor__pred_for_narwhals", autospec=True, side_effect=pred_for_narwhals
+    ) as mock_pred:
+        bst.predict(df)
+    data = mock_pred.call_args.kwargs["data"]
+    assert data.schema.dtypes() == [nw.Float32, expected_dtype, expected_dtype]
+    assert data.select("unordered_col", "ordered_col").head(2).rows() == [(0, 0), (None, None)]
+
+
 # ---------------------------------------- DTYPE VALIDATION --------------------------------------- #
 
 
@@ -799,25 +841,3 @@ def test_arrow_unsupported_dtypes(dtype, values):
 
     with pytest.raises(ValueError, match="DataFrame dtypes must be int, float, bool, categorical or enum"):
         lgb.Dataset(df, label=y).construct()
-
-
-def test_categorical_codes_are_small_integers():
-    many = [f"c{i}" for i in range(300)]
-    table = pa.table(
-        {
-            "few": generate_arrow_dict_array(["a", "b"] * 150 + [None], categories=["a", "b"]),
-            "many": generate_arrow_dict_array(many + [None], categories=many),
-            "ordered": generate_arrow_dict_array(["a", "b"] * 150 + [None], categories=["a", "b"], ordered=True),
-        }
-    )
-    encoded = lgb.basic._data_from_narwhals(
-        data=table,
-        feature_name="auto",
-        categorical_feature="auto",
-        pandas_categorical=None,
-    )[0]
-    assert encoded.schema.field("few").type == pa.int8()
-    assert encoded.schema.field("many").type == pa.int16()
-    assert encoded.schema.field("ordered").type == pa.int8()
-    for col in ("few", "many", "ordered"):
-        assert encoded[col].take([0, 1, 300]).to_pylist() == [0, 1, None]

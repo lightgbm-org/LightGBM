@@ -1,5 +1,6 @@
 # coding: utf-8
 from typing import Any, Dict, Optional
+from unittest import mock
 from zoneinfo import ZoneInfo
 
 import numpy as np
@@ -602,6 +603,35 @@ def test_pandas_categorical_code_conversion_doesnt_modify_original_data(feature_
     np.testing.assert_equal(codes, data[:, 0])
 
 
+def test_dataset_and_predict_use_float32_matrix(rng):
+    categories = [f"c{i}" for i in range(50)]
+    values = [categories[i % 50] for i in range(600)]
+    values[1] = None
+    df = pd.DataFrame(
+        {
+            "x": rng.uniform(size=600).astype(np.float32),
+            "unordered_col": pd.Categorical(values, categories=categories),
+            "ordered_col": pd.Categorical(values, categories=categories, ordered=True),
+        }
+    )
+    y = rng.uniform(size=600)
+
+    init_from_np2d = lgb.Dataset._Dataset__init_from_np2d
+    with mock.patch.object(
+        lgb.Dataset, "_Dataset__init_from_np2d", autospec=True, side_effect=init_from_np2d
+    ) as mock_init:
+        dataset = lgb.Dataset(df, label=y, params=dummy_dataset_params()).construct()
+    assert mock_init.call_args.kwargs["mat"].dtype == np.float32
+
+    bst = lgb.train({"verbose": -1, "min_data_in_leaf": 1}, dataset, num_boost_round=2)
+    pred_for_np2d = lgb.basic._InnerPredictor._InnerPredictor__pred_for_np2d
+    with mock.patch.object(
+        lgb.basic._InnerPredictor, "_InnerPredictor__pred_for_np2d", autospec=True, side_effect=pred_for_np2d
+    ) as mock_pred:
+        bst.predict(df)
+    assert mock_pred.call_args.kwargs["mat"].dtype == np.float32
+
+
 # ---------------------------------------- DTYPE VALIDATION --------------------------------------- #
 
 
@@ -658,25 +688,3 @@ def test_pandas_unsupported_dtypes(dtype, values):
 
     with pytest.raises(ValueError, match="DataFrame dtypes must be int, float, bool, categorical or enum"):
         lgb.Dataset(df, label=y).construct()
-
-
-def test_categorical_codes_are_small_integers():
-    many = [f"c{i}" for i in range(300)]
-    df = pd.DataFrame(
-        {
-            "few": pd.Categorical(["a", "b"] * 150 + [None]),
-            "many": pd.Categorical(many + [None], categories=many),
-            "ordered": pd.Categorical(["a", "b"] * 150 + [None], categories=["a", "b"], ordered=True),
-        }
-    )
-    encoded = lgb.basic._data_from_narwhals(
-        data=df,
-        feature_name="auto",
-        categorical_feature="auto",
-        pandas_categorical=None,
-    )[0]
-    # numpy integers can't hold missing values, so pandas gets float32 codes
-    assert encoded.dtypes.tolist() == [np.float32, np.float32, np.float32]
-    for col in ("few", "many", "ordered"):
-        assert encoded[col].iloc[:2].tolist() == [0.0, 1.0]
-        assert np.isnan(encoded[col].iloc[-1])
