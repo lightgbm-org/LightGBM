@@ -640,7 +640,7 @@ def test_dataset_construction_with_high_cardinality_categorical_succeeds(rng):
     ("num_categories", "expected_dtype"),
     [
         pytest.param(50, nw.Int8, id="int8"),
-        pytest.param(300, nw.Int16, id="int16"),
+        pytest.param(200, nw.Int16, id="int16"),
     ],
 )
 def test_dataset_and_predict_use_small_integer_codes(num_categories, expected_dtype, rng):
