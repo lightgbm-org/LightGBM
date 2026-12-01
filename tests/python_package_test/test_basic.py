@@ -1486,7 +1486,12 @@ def test_eval_result_with_std_dev_works():
 def test_single_float_block_uses_numpy(make_frame, rng):
     pd = pytest.importorskip("pandas")
     df = make_frame(pd, rng)
-    assert np.shares_memory(df.to_numpy(), df.to_numpy())  # to_numpy() returns a view, not a copy
+    # LightGBM sends single-float-block frames through NumPy because to_numpy() is zero-copy for them.
+    assert np.shares_memory(df.to_numpy(), df.to_numpy()), (
+        "pandas.DataFrame.to_numpy() returned a copy for a single-float-block DataFrame. "
+        "LightGBM's NumPy shortcut for these frames (_is_single_float_block) may no longer be useful. "
+        "Please report this at https://github.com/lightgbm-org/LightGBM/issues."
+    )
     assert lgb.basic._use_numpy_for_pandas(df)
 
 
