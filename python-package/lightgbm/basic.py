@@ -797,7 +797,7 @@ def _pandas_df_to_numpy(data: pd_DataFrame) -> np.ndarray:
 def _is_single_float_block(data: pd_DataFrame) -> bool:
     """Return True if the DataFrame is stored as a single float32 or float64 block.
 
-    Uses the private ``_mgr.nblocks`` (pandas 1.x to 3.x); returns False if it is missing.
+    Uses the private ``_mgr.nblocks``; returns False if a future pandas removes it.
     """
     dtypes = set(data.dtypes)
     is_single_block = getattr(getattr(data, "_mgr", None), "nblocks", None) == 1
