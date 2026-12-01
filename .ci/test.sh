@@ -329,8 +329,8 @@ python ./.ci/test-imports.py
 
 echo "running tests"
 ./.ci/check-abi.sh "${SITE_PACKAGES}"/lightgbm/lib/lib_lightgbm.*
-# The CLI tests launch socket workers directly. MPI needs an MPI launcher,
-# and the CUDA tree learner supports a single machine.
+# The CLI tests launch socket workers directly. MPI needs an MPI launcher.
+# The CUDA job sets device_type=cuda, which only supports the serial tree learner.
 if [[ $TASK == "mpi" || $TASK == "cuda" ]]; then
     PYTEST_ARGS+=(--ignore=./tests/distributed_tests/test_cli.py)
 fi
