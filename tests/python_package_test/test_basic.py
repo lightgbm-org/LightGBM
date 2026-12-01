@@ -1492,7 +1492,7 @@ def test_single_float_block_uses_numpy(make_frame, rng):
         "LightGBM's NumPy shortcut for these frames (_is_single_float_block) may no longer be useful. "
         "Please report this at https://github.com/lightgbm-org/LightGBM/issues."
     )
-    assert lgb.basic._use_numpy_for_pandas(df)
+    assert lgb.basic._use_numpy_for_pandas(df) is True
 
 
 @pytest.mark.parametrize(
@@ -1511,7 +1511,7 @@ def test_single_float_block_uses_numpy(make_frame, rng):
 def test_frames_with_non_float_columns_use_arrow(make_frame, monkeypatch, rng):
     pd = pytest.importorskip("pandas")
     monkeypatch.setattr(lgb.basic, "PYARROW_INSTALLED", True)
-    assert not lgb.basic._use_numpy_for_pandas(make_frame(pd, rng))
+    assert lgb.basic._use_numpy_for_pandas(make_frame(pd, rng)) is False
 
 
 @pytest.mark.parametrize(
@@ -1523,7 +1523,7 @@ def test_frames_with_non_float_columns_use_arrow(make_frame, monkeypatch, rng):
 )
 def test_frames_arrow_cannot_read_use_numpy(make_frame, rng):
     pd = pytest.importorskip("pandas")
-    assert lgb.basic._use_numpy_for_pandas(make_frame(pd, rng))
+    assert lgb.basic._use_numpy_for_pandas(make_frame(pd, rng)) is True
 
 
 def test_arrow_and_numpy_paths_give_same_model(monkeypatch, rng):
@@ -1559,8 +1559,8 @@ def test_hint_without_pyarrow_is_shown_once(monkeypatch, rng):
     df = pd.DataFrame({"x": rng.random(50), "i": rng.integers(0, 9, 50)})
     with warnings.catch_warnings(record=True) as record:
         warnings.simplefilter("always")
-        assert lgb.basic._use_numpy_for_pandas(df)
-        assert lgb.basic._use_numpy_for_pandas(df)
+        assert lgb.basic._use_numpy_for_pandas(df) is True
+        assert lgb.basic._use_numpy_for_pandas(df) is True
     assert [str(w.message) for w in record] == [
         "pandas DataFrame is copied into a dense NumPy array. Install pyarrow to avoid this copy."
     ]
