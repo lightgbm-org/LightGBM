@@ -141,7 +141,8 @@ Tree* LinearTreeLearner<TREE_LEARNER_TYPE>::FitByExistingTree(const Tree* old_tr
   bool has_nan = false;
   if (any_nan_) {
     for (int i = 0; i < tree->num_leaves() - 1 ; ++i) {
-      if (contains_nan_[this->train_data_->InnerFeatureIndex(tree->split_feature(i))]) {
+      int inner_feat = this->train_data_->InnerFeatureIndex(tree->split_feature(i));
+      if (inner_feat >= 0 && contains_nan_[inner_feat]) {
         has_nan = true;
         break;
       }
@@ -203,6 +204,7 @@ void LinearTreeLearner<TREE_LEARNER_TYPE>::CalculateLinear(Tree* tree, bool is_r
 
   // create array of pointers to raw data, and coefficient matrices, for each leaf
   std::vector<std::vector<int>> leaf_features;
+  std::vector<std::vector<size_t>> leaf_old_coeff_indices;
   std::vector<int> leaf_num_features;
   std::vector<std::vector<const float*>> raw_data_ptr;
   size_t max_num_features = 0;
@@ -217,16 +219,22 @@ void LinearTreeLearner<TREE_LEARNER_TYPE>::CalculateLinear(Tree* tree, bool is_r
     auto new_end = std::unique(raw_features.begin(), raw_features.end());
     raw_features.erase(new_end, raw_features.end());
     std::vector<int> numerical_features;
+    std::vector<size_t> old_coeff_indices;
     std::vector<const float*> data_ptr;
     for (size_t j = 0; j < raw_features.size(); ++j) {
       int feat = this->train_data_->InnerFeatureIndex(raw_features[j]);
+      if (feat < 0) {
+        continue;
+      }
       auto bin_mapper = this->train_data_->FeatureBinMapper(feat);
       if (bin_mapper->bin_type() == BinType::NumericalBin) {
         numerical_features.push_back(feat);
+        old_coeff_indices.push_back(j);
         data_ptr.push_back(this->train_data_->raw_index(feat));
       }
     }
     leaf_features.push_back(numerical_features);
+    leaf_old_coeff_indices.push_back(old_coeff_indices);
     raw_data_ptr.push_back(data_ptr);
     leaf_num_features.push_back(static_cast<int>(numerical_features.size()));
     if (numerical_features.size() > max_num_features) {
@@ -363,7 +371,9 @@ void LinearTreeLearner<TREE_LEARNER_TYPE>::CalculateLinear(Tree* tree, bool is_r
     for (size_t i = 0; i < leaf_features[leaf_num].size(); ++i) {
       if (is_refit) {
         features_new.push_back(leaf_features[leaf_num][i]);
-        coeffs_vec.push_back(decay_rate * old_coeffs[i] + (1.0 - decay_rate) * coeffs(i) * shrinkage);
+        size_t old_idx = leaf_old_coeff_indices[leaf_num][i];
+        double old_coeff = old_idx < old_coeffs.size() ? old_coeffs[old_idx] : 0.0;
+        coeffs_vec.push_back(decay_rate * old_coeff + (1.0 - decay_rate) * coeffs(i) * shrinkage);
       } else {
         if (coeffs(i) < -kZeroThreshold || coeffs(i) > kZeroThreshold) {
           coeffs_vec.push_back(coeffs(i));

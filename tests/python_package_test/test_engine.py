@@ -4100,6 +4100,37 @@ def test_linear_single_leaf():
     assert log_loss(y_train, y_pred) < 0.661
 
 
+def test_refit_linear_trees_with_unvisited_leaves_and_constant_features(rng):
+    X = rng.normal(size=(500, 4))
+    y = X[:, 0] * 2.0 + rng.normal(scale=0.1, size=500)
+    ds = lgb.Dataset(X, label=y)
+    bst = lgb.train(
+        {"objective": "regression", "linear_tree": True, "num_leaves": 31, "min_data_in_leaf": 5, "verbose": -1},
+        ds,
+        num_boost_round=5,
+    )
+
+    # Fewer rows than num_leaves: some high-indexed leaves receive 0 samples
+    X_small = rng.normal(size=(10, 4))
+    y_small = X_small[:, 0] * 2.0
+    refitted_small = bst.refit(X_small, y_small)
+    preds_small = refitted_small.predict(X_small)
+    assert refitted_small.num_trees() == bst.num_trees()
+    assert preds_small.shape == (10,)
+    assert np.all(np.isfinite(preds_small))
+
+    # Constant feature (unused in refit Dataset -> InnerFeatureIndex == -1) and NaN values
+    X_const = rng.normal(size=(100, 4))
+    X_const[:, 0] = 1.0
+    X_const[0, 1] = np.nan
+    y_const = X_const[:, 2] * 2.0
+    refitted_const = bst.refit(X_const, y_const)
+    preds_const = refitted_const.predict(X_const)
+    assert refitted_const.num_trees() == bst.num_trees()
+    assert preds_const.shape == (100,)
+    assert np.all(np.isfinite(preds_const))
+
+
 def test_linear_raises_informative_errors_on_unsupported_params():
     X, y = make_synthetic_regression()
     with pytest.raises(lgb.basic.LightGBMError, match="Cannot use regression_l1 objective when fitting linear trees"):
