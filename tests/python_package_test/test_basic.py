@@ -1505,7 +1505,7 @@ def test_single_float_block_uses_numpy(make_frame, rng):
 )
 def test_frames_with_non_float_columns_use_arrow(make_frame, monkeypatch, rng):
     pd = pytest.importorskip("pandas")
-    monkeypatch.setattr(lgb.basic, "PYARROW_C_STREAM_SUPPORTED", True)
+    monkeypatch.setattr(lgb.basic, "PYARROW_INSTALLED", True)
     assert not lgb.basic._use_numpy_for_pandas(make_frame(pd, rng))
 
 
@@ -1538,9 +1538,9 @@ def test_arrow_and_numpy_paths_give_same_model(monkeypatch, rng):
     y = rng.normal(size=n)
     params = {"verbose": -1, "seed": 0, "deterministic": True}
 
-    monkeypatch.setattr(lgb.basic, "PYARROW_C_STREAM_SUPPORTED", True)
+    monkeypatch.setattr(lgb.basic, "PYARROW_INSTALLED", True)
     arrow_bst = lgb.train(params, lgb.Dataset(df, y), num_boost_round=10)
-    monkeypatch.setattr(lgb.basic, "PYARROW_C_STREAM_SUPPORTED", False)
+    monkeypatch.setattr(lgb.basic, "PYARROW_INSTALLED", False)
     numpy_bst = lgb.train(params, lgb.Dataset(df, y), num_boost_round=10)
 
     assert arrow_bst.model_to_string() == numpy_bst.model_to_string()
@@ -1549,7 +1549,7 @@ def test_arrow_and_numpy_paths_give_same_model(monkeypatch, rng):
 
 def test_hint_without_pyarrow_is_shown_once(monkeypatch, rng):
     pd = pytest.importorskip("pandas")
-    monkeypatch.setattr(lgb.basic, "PYARROW_C_STREAM_SUPPORTED", False)
+    monkeypatch.setattr(lgb.basic, "PYARROW_INSTALLED", False)
     lgb.basic._warn_pandas_without_pyarrow.cache_clear()
     df = pd.DataFrame({"x": rng.random(50), "i": rng.integers(0, 9, 50)})
     with warnings.catch_warnings(record=True) as record:
@@ -1557,5 +1557,5 @@ def test_hint_without_pyarrow_is_shown_once(monkeypatch, rng):
         assert lgb.basic._use_numpy_for_pandas(df)
         assert lgb.basic._use_numpy_for_pandas(df)
     assert [str(w.message) for w in record] == [
-        "pandas DataFrame is copied into a dense NumPy array. Install pyarrow>=14 to avoid this copy."
+        "pandas DataFrame is copied into a dense NumPy array. Install pyarrow to avoid this copy."
     ]

@@ -2,7 +2,7 @@
 """Compatibility library."""
 
 import inspect
-from importlib.metadata import PackageNotFoundError, version
+from importlib.util import find_spec
 from typing import TYPE_CHECKING, Any, List
 
 # scikit-learn is intentionally imported first here,
@@ -188,12 +188,8 @@ except ImportError:
     concat = None
 
 """pyarrow"""
-try:
-    # narwhals needs pyarrow>=14 to export non-Arrow-native frames (e.g. pandas<2.2) through the Arrow C stream.
-    # Read the version from metadata so importing lightgbm doesn't import pyarrow.
-    PYARROW_C_STREAM_SUPPORTED = int(version("pyarrow").split(".")[0]) >= 14
-except PackageNotFoundError:
-    PYARROW_C_STREAM_SUPPORTED = False
+# Check if pyarrow is installed without importing it for performance
+PYARROW_INSTALLED = find_spec("pyarrow") is not None
 
 """cpu_count()"""
 

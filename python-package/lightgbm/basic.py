@@ -32,7 +32,7 @@ import scipy.sparse
 
 from .compat import (
     PANDAS_INSTALLED,
-    PYARROW_C_STREAM_SUPPORTED,
+    PYARROW_INSTALLED,
     concat,
     pd_CategoricalDtype,
     pd_DataFrame,
@@ -806,14 +806,14 @@ def _is_single_float_block(data: pd_DataFrame) -> bool:
 
 @cache
 def _warn_pandas_without_pyarrow() -> None:
-    _log_warning("pandas DataFrame is copied into a dense NumPy array. Install pyarrow>=14 to avoid this copy.")
+    _log_warning("pandas DataFrame is copied into a dense NumPy array. Install pyarrow to avoid this copy.")
 
 
 def _use_numpy_for_pandas(data: pd_DataFrame) -> bool:
     """Return True if a pandas DataFrame should be converted with NumPy instead of the Arrow C stream.
 
     NumPy is used when a dtype can't go through Arrow, when ``to_numpy()`` is a zero-copy view (a single float block),
-    or when pyarrow is too old. Otherwise ``to_numpy()`` would make a dense copy.
+    or when pyarrow isn't installed. Otherwise ``to_numpy()`` would make a dense copy.
     """
     # SparseDtype can't be exported through the Arrow C stream: https://github.com/narwhals-dev/narwhals/issues/3722
     # float16 isn't supported by the Arrow reader in src/arrow/array.hpp
@@ -821,7 +821,7 @@ def _use_numpy_for_pandas(data: pd_DataFrame) -> bool:
         return True
     if _is_single_float_block(data):
         return True
-    if not PYARROW_C_STREAM_SUPPORTED:
+    if not PYARROW_INSTALLED:
         _warn_pandas_without_pyarrow()
         return True
     return False
