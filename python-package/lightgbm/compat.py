@@ -2,6 +2,7 @@
 """Compatibility library."""
 
 import inspect
+from functools import cache
 from importlib.util import find_spec
 from typing import TYPE_CHECKING, Any, List
 
@@ -188,8 +189,12 @@ except ImportError:
     concat = None
 
 """pyarrow"""
-# Check if pyarrow is installed without importing it for performance
-PYARROW_INSTALLED = find_spec("pyarrow") is not None
+
+
+@cache
+def _pyarrow_installed() -> bool:
+    return find_spec("pyarrow") is not None
+
 
 """cpu_count()"""
 

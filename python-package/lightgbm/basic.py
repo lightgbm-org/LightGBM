@@ -32,7 +32,7 @@ import scipy.sparse
 
 from .compat import (
     PANDAS_INSTALLED,
-    PYARROW_INSTALLED,
+    _pyarrow_installed,
     concat,
     pd_CategoricalDtype,
     pd_DataFrame,
@@ -406,7 +406,10 @@ def _extract_arrow_stream_capsule_pointer(pycapsule: object) -> ctypes.c_void_p:
 
 def _arrow_c_stream(data: nw.DataFrame) -> Any:
     if data.implementation.is_pandas():
-        import pyarrow as pa  # noqa: PLC0415
+        try:
+            import pyarrow as pa  # noqa: PLC0415
+        except ImportError as err:
+            raise ImportError("pandas Arrow export requires pyarrow. Install `lightgbm[arrow]`.") from err
 
         # pandas' own Arrow export adds a non-default index as a column, which would be read as a feature
         return pa.Table.from_pandas(data.to_native(), preserve_index=False).__arrow_c_stream__()
@@ -821,7 +824,7 @@ def _use_numpy_for_pandas(data: pd_DataFrame) -> bool:
         return True
     if _is_single_float_block(data):
         return True
-    if not PYARROW_INSTALLED:
+    if not _pyarrow_installed():
         _warn_pandas_without_pyarrow()
         return True
     return False

@@ -1510,7 +1510,7 @@ def test_single_float_block_uses_numpy(make_frame, rng):
 )
 def test_frames_with_non_float_columns_use_arrow(make_frame, monkeypatch, rng):
     pd = pytest.importorskip("pandas")
-    monkeypatch.setattr(lgb.basic, "PYARROW_INSTALLED", True)
+    monkeypatch.setattr(lgb.basic, "_pyarrow_installed", lambda: True)
     assert lgb.basic._use_numpy_for_pandas(make_frame(pd, rng)) is False
 
 
@@ -1543,18 +1543,20 @@ def test_arrow_and_numpy_paths_give_same_model(monkeypatch, rng):
     y = rng.normal(size=n)
     params = {"verbose": -1, "seed": 0, "deterministic": True}
 
-    monkeypatch.setattr(lgb.basic, "PYARROW_INSTALLED", True)
+    monkeypatch.setattr(lgb.basic, "_pyarrow_installed", lambda: True)
     arrow_bst = lgb.train(params, lgb.Dataset(df, y), num_boost_round=10)
-    monkeypatch.setattr(lgb.basic, "PYARROW_INSTALLED", False)
+    arrow_preds = arrow_bst.predict(df)
+    monkeypatch.setattr(lgb.basic, "_pyarrow_installed", lambda: False)
     numpy_bst = lgb.train(params, lgb.Dataset(df, y), num_boost_round=10)
+    numpy_preds = numpy_bst.predict(df)
 
     assert arrow_bst.model_to_string() == numpy_bst.model_to_string()
-    np.testing.assert_allclose(arrow_bst.predict(df), numpy_bst.predict(df))
+    np.testing.assert_allclose(arrow_preds, numpy_preds)
 
 
 def test_hint_without_pyarrow_is_shown_once(monkeypatch, rng):
     pd = pytest.importorskip("pandas")
-    monkeypatch.setattr(lgb.basic, "PYARROW_INSTALLED", False)
+    monkeypatch.setattr(lgb.basic, "_pyarrow_installed", lambda: False)
     lgb.basic._warn_pandas_without_pyarrow.cache_clear()
     df = pd.DataFrame({"x": rng.random(50), "i": rng.integers(0, 9, 50)})
     with warnings.catch_warnings(record=True) as record:
