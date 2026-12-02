@@ -806,8 +806,18 @@ def _data_from_narwhals(
         if len(cat_cols) != len(pandas_categorical):
             raise ValueError("train and valid dataset categorical_feature do not match.")
     if cat_cols:  # cat_cols is list
+        # Missing and unseen categories become null, so the codes need a float dtype.
+        # Without an explicit return dtype they would be float64 (or int64 when there are no nulls),
+        # which upcasts the whole pandas feature matrix to float64 in _pandas_df_to_numpy().
+        # float32 represents every integer code exactly up to 2**24 categories.
         data = data.with_columns(
-            nw.col(col).replace_strict({cat: i for i, cat in enumerate(categories)}, default=None).alias(col)
+            nw.col(col)
+            .replace_strict(
+                {cat: i for i, cat in enumerate(categories)},
+                default=None,
+                return_dtype=nw.Float32 if len(categories) <= 2**24 else nw.Float64,
+            )
+            .alias(col)
             for col, categories in zip(cat_cols, pandas_categorical, strict=True)
         )
 
