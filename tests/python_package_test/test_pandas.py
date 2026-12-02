@@ -1,5 +1,6 @@
 # coding: utf-8
 from typing import Any, Dict, Optional
+from unittest import mock
 from zoneinfo import ZoneInfo
 
 import numpy as np
@@ -121,6 +122,45 @@ def test_dataset_construct_fuzzy_boolean(tmp_path):
     ds_float.construct()
 
     assert_datasets_equal(tmp_path, ds_bool, ds_float)
+
+
+def test_pandas_dataset_avoids_dense_copies():
+    pytest.importorskip("pyarrow")
+
+    floats = pd.DataFrame(
+        {
+            "x": np.array([1, 2, 3], dtype=np.float32),
+            "y": np.array([4, 5, 6], dtype=np.float32),
+        }
+    )
+    init_numpy = lgb.Dataset._Dataset__init_from_np2d
+    with mock.patch.object(lgb.Dataset, "_Dataset__init_from_np2d", autospec=True, side_effect=init_numpy) as numpy_spy:
+        lgb.Dataset(floats, label=[0, 1, 0]).construct()
+
+    numpy_spy.assert_called_once()
+    mat = numpy_spy.call_args.kwargs["mat"]
+    expected = floats.to_numpy()
+    assert mat.dtype == np.float32
+    np.testing.assert_array_equal(mat, expected)
+    assert np.shares_memory(mat, expected)
+
+    mixed = pd.DataFrame(
+        {
+            "x": [1.0, 2.0, 3.0],
+            "y": pd.Categorical(["a", "b", "a"]),
+        }
+    )
+    init_arrow = lgb.Dataset._Dataset__init_from_narwhals
+    with mock.patch.object(
+        lgb.Dataset, "_Dataset__init_from_narwhals", autospec=True, side_effect=init_arrow
+    ) as arrow_spy:
+        lgb.Dataset(mixed, label=[0, 1, 0]).construct()
+
+    arrow_spy.assert_called_once()
+    data = arrow_spy.call_args.kwargs["data"].to_native()
+    assert list(data.columns) == list(mixed.columns)
+    np.testing.assert_array_equal(data["x"], mixed["x"])
+    np.testing.assert_array_equal(data["y"], [0, 1, 0])
 
 
 # -------------------------------------------- FIELDS ------------------------------------------- #
