@@ -747,8 +747,8 @@ def test_dataset_construction_with_high_cardinality_categorical_succeeds(rng):
 @pytest.mark.parametrize(
     ("num_categories", "expected_dtype"),
     [
-        pytest.param(50, nw.Int8, id="int8"),
-        pytest.param(200, nw.Int16, id="int16"),
+        pytest.param(50, nw.UInt8, id="uint8"),
+        pytest.param(300, nw.UInt16, id="uint16"),
     ],
 )
 def test_dataset_and_predict_use_small_integer_codes(num_categories, expected_dtype, rng):
@@ -773,7 +773,7 @@ def test_dataset_and_predict_use_small_integer_codes(num_categories, expected_dt
     assert data.schema.dtypes() == [nw.Float32, expected_dtype, expected_dtype]
     assert data.select("unordered_col", "ordered_col").head(2).rows() == [(0, 0), (None, None)]
 
-    bst = lgb.train({"verbose": -1, "min_data_in_leaf": 1}, dataset, num_boost_round=2)
+    bst = lgb.train({"verbose": -1, "min_data_in_leaf": 1, "device_type": "cpu"}, dataset, num_boost_round=2)
     pred_for_narwhals = lgb.basic._InnerPredictor._InnerPredictor__pred_for_narwhals
     with mock.patch.object(
         lgb.basic._InnerPredictor, "_InnerPredictor__pred_for_narwhals", autospec=True, side_effect=pred_for_narwhals

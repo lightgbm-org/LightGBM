@@ -784,11 +784,11 @@ def _categorical_code_dtype(num_categories: int, *, is_pandas: bool) -> Any:
     """
     if is_pandas:
         return nw.Float32 if num_categories <= 2**24 else nw.Float64
-    if num_categories <= np.iinfo(np.int8).max + 1:
-        return nw.Int8
-    if num_categories <= np.iinfo(np.int16).max + 1:
-        return nw.Int16
-    return nw.Int32
+    if num_categories <= np.iinfo(np.uint8).max + 1:
+        return nw.UInt8
+    if num_categories <= np.iinfo(np.uint16).max + 1:
+        return nw.UInt16
+    return nw.UInt32
 
 
 def _data_from_narwhals(

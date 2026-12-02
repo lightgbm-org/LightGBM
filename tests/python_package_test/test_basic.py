@@ -966,11 +966,11 @@ def test_categorical_code_conversion_doesnt_modify_original_data(feature_name, c
 @pytest.mark.parametrize(
     ("num_categories", "is_pandas", "expected_dtype"),
     [
-        (1, False, nw.Int8),
-        (128, False, nw.Int8),
-        (129, False, nw.Int16),
-        (32_768, False, nw.Int16),
-        (32_769, False, nw.Int32),
+        (1, False, nw.UInt8),
+        (256, False, nw.UInt8),
+        (257, False, nw.UInt16),
+        (65_536, False, nw.UInt16),
+        (65_537, False, nw.UInt32),
         (1, True, nw.Float32),
         (2**24, True, nw.Float32),
         (2**24 + 1, True, nw.Float64),
