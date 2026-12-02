@@ -19,10 +19,13 @@ RUN apt-get update -y && \
     rm -rf /var/lib/apt/lists/*
 
 RUN git clone \
-        --recursive \
-        "${LIGHTGBM_GIT_URL}" && \
-    git -C ./LightGBM checkout ${LIGHTGBM_GIT_REF} && \
+        "${LIGHTGBM_GIT_URL}" \
+        LightGBM && \
     cd ./LightGBM && \
+    # refs not reachable from any branch (like pull request merge commits) have to be fetched explicitly
+    { git checkout "${LIGHTGBM_GIT_REF}" || \
+      { git fetch origin "${LIGHTGBM_GIT_REF}" && git checkout FETCH_HEAD; }; } && \
+    git submodule update --init --recursive && \
     cmake -B build -S . && \
     cmake --build build -j4 && \
     cmake --install build && \

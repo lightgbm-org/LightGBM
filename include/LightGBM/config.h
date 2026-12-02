@@ -238,6 +238,7 @@ struct Config {
   // desc = be aware a task manager or any similar CPU monitoring tool might report that cores not being fully utilized. **This is normal**
   // desc = for distributed learning, do not use all CPU cores because this will cause poor performance for the network communication
   // desc = **Note**: please **don't** change this during training, especially when running multiple jobs simultaneously by external packages, otherwise it may cause undesirable errors
+  // desc = **Note**: For the ``scikit-learn`` estimators in the Python package (like ``LGBMClassifier``), the values for this parameter follow ``scikit-learn``'s interpretation. See `the LGBMModel docs for n_jobs <pythonapi/lightgbm.LGBMModel.html>`__ for details.
   int num_threads = 0;
 
   // [no-automatically-extract]
