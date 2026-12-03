@@ -784,9 +784,9 @@ def _categorical_code_dtype(num_categories: int, *, is_pandas: bool) -> Any:
     """
     if is_pandas:
         return nw.Float32 if num_categories <= 2**24 else nw.Float64
-    if num_categories < np.iinfo(np.uint8).max:
+    if num_categories - 1 <= np.iinfo(np.uint8).max:
         return nw.UInt8
-    if num_categories < np.iinfo(np.uint16).max:
+    if num_categories - 1 <= np.iinfo(np.uint16).max:
         return nw.UInt16
     return nw.UInt32
 
