@@ -642,6 +642,35 @@ def test_pandas_categorical_code_conversion_doesnt_modify_original_data(feature_
     np.testing.assert_equal(codes, data[:, 0])
 
 
+def test_dataset_and_predict_use_float32_matrix(rng):
+    categories = [f"c{i}" for i in range(50)]
+    values = [categories[i % 50] for i in range(600)]
+    values[1] = None
+    df = pd.DataFrame(
+        {
+            "x": rng.uniform(size=600).astype(np.float32),
+            "unordered_col": pd.Categorical(values, categories=categories),
+            "ordered_col": pd.Categorical(values, categories=categories, ordered=True),
+        }
+    )
+    y = rng.uniform(size=600)
+
+    init_from_np2d = lgb.Dataset._Dataset__init_from_np2d
+    with mock.patch.object(
+        lgb.Dataset, "_Dataset__init_from_np2d", autospec=True, side_effect=init_from_np2d
+    ) as mock_init:
+        dataset = lgb.Dataset(df, label=y, params=dummy_dataset_params()).construct()
+    assert mock_init.call_args.kwargs["mat"].dtype == np.float32
+
+    bst = lgb.train({"verbose": -1, "min_data_in_leaf": 1}, dataset, num_boost_round=2)
+    pred_for_np2d = lgb.basic._InnerPredictor._InnerPredictor__pred_for_np2d
+    with mock.patch.object(
+        lgb.basic._InnerPredictor, "_InnerPredictor__pred_for_np2d", autospec=True, side_effect=pred_for_np2d
+    ) as mock_pred:
+        bst.predict(df)
+    assert mock_pred.call_args.kwargs["mat"].dtype == np.float32
+
+
 # ---------------------------------------- DTYPE VALIDATION --------------------------------------- #
 
 

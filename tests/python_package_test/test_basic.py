@@ -7,6 +7,7 @@ import warnings
 from copy import deepcopy
 from pathlib import Path
 
+import narwhals.stable.v2 as nw
 import numpy as np
 import pytest
 from scipy import sparse
@@ -962,6 +963,23 @@ def test_categorical_code_conversion_doesnt_modify_original_data(feature_name, c
     np.testing.assert_equal(codes, data[:, 0])
 
 
+@pytest.mark.parametrize(
+    ("num_categories", "is_pandas", "expected_dtype"),
+    [
+        (1, False, nw.UInt8),
+        (256, False, nw.UInt8),
+        (257, False, nw.UInt16),
+        (65_536, False, nw.UInt16),
+        (65_537, False, nw.UInt32),
+        (1, True, nw.Float32),
+        (2**24, True, nw.Float32),
+        (2**24 + 1, True, nw.Float64),
+    ],
+)
+def test_categorical_code_dtype(num_categories, is_pandas, expected_dtype):
+    assert lgb.basic._categorical_code_dtype(num_categories, is_pandas=is_pandas) == expected_dtype
+
+
 def test_pandas_categorical_json_serialization_works(rng):
     # Some 'numpy' types aren't JSON-serializable by default, this checks
     # that having them in pandas_categorical doesn't cause issues for JSON
@@ -1004,6 +1022,28 @@ def test_pandas_categorical_json_serialization_works(rng):
         [False, True],
         [1, 2, 3],
     ]
+
+
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+@pytest.mark.parametrize("with_missing_values", [False, True])
+def test_dataframe_with_categorical_columns_keeps_float_dtype(dtype, with_missing_values, rng):
+    pd = pytest.importorskip("pandas")
+    X = rng.uniform(size=(10, 2)).astype(dtype)
+    df = pd.DataFrame(X, columns=["x1", "x2"])
+    df["cat"] = pd.Categorical(["a", "b", "c", "a", "b", "c", "a", "b", "c", "a"])
+    expected_codes = np.array([0, 1, 2, 0, 1, 2, 0, 1, 2, 0], dtype=dtype)
+    if with_missing_values:
+        df.loc[[1, 5], "cat"] = np.nan
+        expected_codes[[1, 5]] = np.nan
+    data, _, categorical_feature, _ = lgb.basic._data_from_narwhals(
+        data=df, feature_name="auto", categorical_feature="auto", pandas_categorical=None
+    )
+    built_data = lgb.basic._pandas_df_to_numpy(data)
+    # categorical columns (with or without missing values) must not upcast the whole matrix to float64
+    assert built_data.dtype == dtype
+    assert categorical_feature == ["cat"]
+    np.testing.assert_array_equal(built_data[:, :2], X)
+    np.testing.assert_array_equal(built_data[:, 2], expected_codes)
 
 
 @pytest.mark.parametrize("min_data_in_bin", [2, 10])

@@ -830,6 +830,20 @@ def _use_numpy_for_pandas(data: pd_DataFrame) -> bool:
     return False
 
 
+def _categorical_code_dtype(num_categories: int, *, is_pandas: bool) -> Any:
+    """Smallest type that holds codes 0..num_categories-1 and missing values.
+
+    numpy integers can't hold NaN, so pandas gets float codes; float32 holds integers exactly up to 2**24.
+    """
+    if is_pandas:
+        return nw.Float32 if num_categories <= 2**24 else nw.Float64
+    if num_categories - 1 <= np.iinfo(np.uint8).max:
+        return nw.UInt8
+    if num_categories - 1 <= np.iinfo(np.uint16).max:
+        return nw.UInt16
+    return nw.UInt32
+
+
 def _data_from_narwhals(
     data: nwt.IntoDataFrame,
     feature_name: _LGBM_FeatureNameConfiguration,
@@ -859,8 +873,15 @@ def _data_from_narwhals(
         if len(cat_cols) != len(pandas_categorical):
             raise ValueError("train and valid dataset categorical_feature do not match.")
     if cat_cols:  # cat_cols is list
+        is_pandas = data.implementation.is_pandas()
         data = data.with_columns(
-            nw.col(col).replace_strict({cat: i for i, cat in enumerate(categories)}, default=None).alias(col)
+            nw.col(col)
+            .replace_strict(
+                {cat: i for i, cat in enumerate(categories)},
+                default=None,
+                return_dtype=_categorical_code_dtype(len(categories), is_pandas=is_pandas),
+            )
+            .alias(col)
             for col, categories in zip(cat_cols, pandas_categorical, strict=True)
         )
 
