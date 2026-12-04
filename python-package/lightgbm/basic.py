@@ -809,7 +809,7 @@ def _is_single_float_block(data: pd_DataFrame) -> bool:
 
 @cache
 def _warn_pandas_without_pyarrow() -> None:
-    _log_warning("pandas DataFrame is copied into a dense NumPy array. Install pyarrow to avoid this copy.")
+    _log_warning("pandas DataFrame is copied into a dense NumPy array. Install `lightgbm[arrow]` to avoid this copy.")
 
 
 def _use_numpy_for_pandas(data: pd_DataFrame) -> bool:
