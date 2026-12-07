@@ -2609,3 +2609,4 @@ def test_min_split_gain_parameter():
     # Threshold above every gain observed in the baseline model: no splits.
     no_split = lgb.LGBMRegressor(min_split_gain=2 * max(baseline_gains), **params).fit(X, y)
     assert _collect_split_gains(no_split.booster_) == []
+
