@@ -2562,3 +2562,18 @@ def test_classifier_eval_X_eval_y_encodes_labels(classes, pass_as_tuples, rng):
         np.testing.assert_array_equal(forwarded_eval_y[0], expected_eval_y)
     else:
         np.testing.assert_array_equal(forwarded_eval_y, expected_eval_y)
+def test_min_split_gain_parameter():
+    """Test that a very high min_split_gain prevents tree splitting."""
+    X = np.array([[1.0, 2.0], [2.0, 3.0], [3.0, 4.0], [4.0, 5.0], [5.0, 6.0]])
+    y = np.array([0, 1, 0, 1, 0])
+
+    clf = lgb.LGBMClassifier(
+        min_split_gain=1000.0, 
+        n_estimators=5, 
+        verbosity=-1
+    )
+    clf.fit(X, y)
+
+    assert clf.booster_.num_trees() > 0
+    for tree in clf.booster_.dump_model()['tree_info']:
+        assert "left_child" not in tree['tree_structure']
