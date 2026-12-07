@@ -2565,7 +2565,7 @@ def test_classifier_eval_X_eval_y_encodes_labels(classes, pass_as_tuples, rng):
 
 
 def _collect_split_gains(booster):
-    """Collect the gains of all splits in a fitted Booster."""
+    """Collect the gains of all splits in a fitted booster."""
     gains = []
 
     def walk(node):
@@ -2594,19 +2594,19 @@ def test_min_split_gain_parameter():
 
     baseline = lgb.LGBMRegressor(min_split_gain=0.0, **params).fit(X, y)
     baseline_gains = _collect_split_gains(baseline.booster_)
-    # The data must be splittable with the default constraints, otherwise the
-    # assertions below could pass without min_split_gain doing anything.
+
+  
     assert len(baseline_gains) > 10
 
-    # Just above the smallest gain that the baseline model actually used. The
-    # margin avoids float32 rounding at the comparison boundary.
+    
     threshold = min(baseline_gains) * 1.01
     constrained = lgb.LGBMRegressor(min_split_gain=threshold, **params).fit(X, y)
     constrained_gains = _collect_split_gains(constrained.booster_)
+
     assert len(constrained_gains) > 0
     assert min(constrained_gains) > threshold
 
-    # Threshold above every gain observed in the baseline model: no splits.
+    
     no_split = lgb.LGBMRegressor(min_split_gain=2 * max(baseline_gains), **params).fit(X, y)
     assert _collect_split_gains(no_split.booster_) == []
-
+    
