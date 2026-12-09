@@ -8,6 +8,7 @@ RUN apt-get update && \
     apt-get install -y --no-install-recommends \
         build-essential \
         libomp-dev && \
+    rm -rf /var/lib/apt/lists/* && \
     git clone \
         "${LIGHTGBM_GIT_URL}" \
         LightGBM && \
