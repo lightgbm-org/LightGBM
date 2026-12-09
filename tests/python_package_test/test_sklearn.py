@@ -2565,7 +2565,6 @@ def test_classifier_eval_X_eval_y_encodes_labels(classes, pass_as_tuples, rng):
 
 
 def _collect_split_gains(booster):
-    """Collect the gains of all splits in a fitted booster."""
     gains = []
 
     def walk(node):
@@ -2580,7 +2579,6 @@ def _collect_split_gains(booster):
 
 
 def test_min_split_gain_parameter():
-    """Test that min_split_gain removes splits whose gain is below the threshold."""
     X, y = make_synthetic_regression(n_samples=1000, n_features=10)
     params = {
         "n_estimators": 10,
@@ -2594,19 +2592,13 @@ def test_min_split_gain_parameter():
 
     baseline = lgb.LGBMRegressor(min_split_gain=0.0, **params).fit(X, y)
     baseline_gains = _collect_split_gains(baseline.booster_)
-
-  
     assert len(baseline_gains) > 10
 
-    
     threshold = min(baseline_gains) * 1.01
     constrained = lgb.LGBMRegressor(min_split_gain=threshold, **params).fit(X, y)
     constrained_gains = _collect_split_gains(constrained.booster_)
-
     assert len(constrained_gains) > 0
     assert min(constrained_gains) > threshold
 
-    
     no_split = lgb.LGBMRegressor(min_split_gain=2 * max(baseline_gains), **params).fit(X, y)
     assert _collect_split_gains(no_split.booster_) == []
-    
