@@ -54,6 +54,14 @@ class DatasetLoader {
 
   void SetHeader(const char* filename);
 
+  // Convert the parser's non-label column indices to feature-only indices.
+  int FeatureIndex(int column) const;
+
+  void RemoveMetadataColumns(Dataset* dataset);
+
+  void PredictFeatures(const std::vector<std::pair<int, double>>& row, double* output) const;
+
+
   void CheckDataset(const Dataset* dataset, bool is_load_from_binary);
 
   std::vector<std::string> LoadTextDataToMemory(const char* filename, const Metadata& metadata, int rank, int num_machines, int* num_global_data, std::vector<data_size_t>* used_data_indices);

@@ -1262,6 +1262,7 @@ void DatasetLoader::ConstructBinMappersFromTextData(int rank, int num_machines,
   dataset->Construct(&bin_mappers, dataset->num_total_features_, forced_bin_bounds, Common::Vector2Ptr<int>(&sample_indices).data(),
                      Common::Vector2Ptr<double>(&sample_values).data(),
                      Common::VectorSize<int>(sample_indices).data(), static_cast<int>(sample_indices.size()), sample_data.size(), config_);
+  RemoveMetadataColumns(dataset);
   if (dataset->has_raw()) {
     dataset->ResizeRaw(static_cast<int>(sample_data.size()));
   }
@@ -1269,6 +1270,61 @@ void DatasetLoader::ConstructBinMappersFromTextData(int rank, int num_machines,
   auto t2 = std::chrono::high_resolution_clock::now();
   Log::Info("Construct bin mappers from text data time %.2f seconds",
             std::chrono::duration<double, std::milli>(t2 - t1) * 1e-3);
+}
+
+int DatasetLoader::FeatureIndex(int column) const {
+  if (column == weight_idx_ || column == group_idx_) {
+    return NO_SPECIFIC;
+  }
+  return column - (weight_idx_ >= 0 && weight_idx_ < column)
+                - (group_idx_ >= 0 && group_idx_ != weight_idx_ && group_idx_ < column);
+}
+
+void DatasetLoader::RemoveMetadataColumns(Dataset* dataset) {
+  // Bin construction and column parameters still use the original text indices.
+  // Only metadata slots are removed: ordinary ignored features retain their slots.
+  std::vector<int> columns;
+  if (weight_idx_ >= 0) {
+    columns.push_back(weight_idx_);
+  }
+  if (group_idx_ >= 0 && group_idx_ != weight_idx_) {
+    columns.push_back(group_idx_);
+  }
+  std::sort(columns.rbegin(), columns.rend());
+  for (int column : columns) {
+    CHECK_LT(column, dataset->num_total_features_);
+    CHECK_EQ(dataset->used_feature_map_[column], -1);
+    dataset->used_feature_map_.erase(dataset->used_feature_map_.begin() + column);
+    dataset->feature_names_.erase(dataset->feature_names_.begin() + column);
+    if (!dataset->forced_bin_bounds_.empty()) {
+      dataset->forced_bin_bounds_.erase(dataset->forced_bin_bounds_.begin() + column);
+    }
+    if (!dataset->max_bin_by_feature_.empty()) {
+      dataset->max_bin_by_feature_.erase(dataset->max_bin_by_feature_.begin() + column);
+    }
+    for (int& index : dataset->real_feature_idx_) {
+      if (index > column) {
+        --index;
+      }
+    }
+    --dataset->num_total_features_;
+  }
+}
+
+void DatasetLoader::PredictFeatures(const std::vector<std::pair<int, double>>& row, double* output) const {
+  if (weight_idx_ < 0 && group_idx_ < 0) {
+    predict_fun_(row, output);
+    return;
+  }
+  std::vector<std::pair<int, double>> features;
+  features.reserve(row.size());
+  for (const auto& entry : row) {
+    const int column = FeatureIndex(entry.first);
+    if (column >= 0) {
+      features.emplace_back(column, entry.second);
+    }
+  }
+  predict_fun_(features, output);
 }
 
 /*! \brief Extract local features from memory */
@@ -1296,10 +1352,16 @@ void DatasetLoader::ExtractFeaturesFromMemory(std::vector<std::string>* text_dat
       std::vector<bool> is_feature_added(dataset->num_features_, false);
       // push data
       for (auto& inner_data : oneline_features) {
-        if (inner_data.first >= dataset->num_total_features_) {
+        if (inner_data.first == weight_idx_) {
+          dataset->metadata_.SetWeightAt(i, static_cast<label_t>(inner_data.second));
+        } else if (inner_data.first == group_idx_) {
+          dataset->metadata_.SetQueryAt(i, static_cast<data_size_t>(inner_data.second));
+        }
+        const int column = FeatureIndex(inner_data.first);
+        if (column < 0 || column >= dataset->num_total_features_) {
           continue;
         }
-        int feature_idx = dataset->used_feature_map_[inner_data.first];
+        int feature_idx = dataset->used_feature_map_[column];
         if (feature_idx >= 0) {
           is_feature_added[feature_idx] = true;
           // if is used feature
@@ -1308,12 +1370,6 @@ void DatasetLoader::ExtractFeaturesFromMemory(std::vector<std::string>* text_dat
           dataset->feature_groups_[group]->PushData(tid, sub_feature, i, inner_data.second);
           if (dataset->has_raw()) {
             feature_row[feature_idx] = static_cast<float>(inner_data.second);
-          }
-        } else {
-          if (inner_data.first == weight_idx_) {
-            dataset->metadata_.SetWeightAt(i, static_cast<label_t>(inner_data.second));
-          } else if (inner_data.first == group_idx_) {
-            dataset->metadata_.SetQueryAt(i, static_cast<data_size_t>(inner_data.second));
           }
         }
       }
@@ -1342,7 +1398,7 @@ void DatasetLoader::ExtractFeaturesFromMemory(std::vector<std::string>* text_dat
       parser->ParseOneLine(ref_text_data[i].c_str(), &oneline_features, &tmp_label);
       // set initial score
       std::vector<double> oneline_init_score(num_class_);
-      predict_fun_(oneline_features, oneline_init_score.data());
+      PredictFeatures(oneline_features, oneline_init_score.data());
       for (int k = 0; k < num_class_; ++k) {
         init_score[k * dataset->num_data_ + i] = static_cast<double>(oneline_init_score[k]);
       }
@@ -1355,10 +1411,16 @@ void DatasetLoader::ExtractFeaturesFromMemory(std::vector<std::string>* text_dat
       // push data
       std::vector<bool> is_feature_added(dataset->num_features_, false);
       for (auto& inner_data : oneline_features) {
-        if (inner_data.first >= dataset->num_total_features_) {
+        if (inner_data.first == weight_idx_) {
+          dataset->metadata_.SetWeightAt(i, static_cast<label_t>(inner_data.second));
+        } else if (inner_data.first == group_idx_) {
+          dataset->metadata_.SetQueryAt(i, static_cast<data_size_t>(inner_data.second));
+        }
+        const int column = FeatureIndex(inner_data.first);
+        if (column < 0 || column >= dataset->num_total_features_) {
           continue;
         }
-        int feature_idx = dataset->used_feature_map_[inner_data.first];
+        int feature_idx = dataset->used_feature_map_[column];
         if (feature_idx >= 0) {
           is_feature_added[feature_idx] = true;
           // if is used feature
@@ -1367,12 +1429,6 @@ void DatasetLoader::ExtractFeaturesFromMemory(std::vector<std::string>* text_dat
           dataset->feature_groups_[group]->PushData(tid, sub_feature, i, inner_data.second);
           if (dataset->has_raw()) {
             feature_row[feature_idx] = static_cast<float>(inner_data.second);
-          }
-        } else {
-          if (inner_data.first == weight_idx_) {
-            dataset->metadata_.SetWeightAt(i, static_cast<label_t>(inner_data.second));
-          } else if (inner_data.first == group_idx_) {
-            dataset->metadata_.SetQueryAt(i, static_cast<data_size_t>(inner_data.second));
           }
         }
       }
@@ -1420,7 +1476,7 @@ void DatasetLoader::ExtractFeaturesFromFile(const char* filename, const Parser* 
       // set initial score
       if (!init_score.empty()) {
         std::vector<double> oneline_init_score(num_class_);
-        predict_fun_(oneline_features, oneline_init_score.data());
+        PredictFeatures(oneline_features, oneline_init_score.data());
         for (int k = 0; k < num_class_; ++k) {
           init_score[k * dataset->num_data_ + start_idx + i] = static_cast<double>(oneline_init_score[k]);
         }
@@ -1430,10 +1486,16 @@ void DatasetLoader::ExtractFeaturesFromFile(const char* filename, const Parser* 
       std::vector<bool> is_feature_added(dataset->num_features_, false);
       // push data
       for (auto& inner_data : oneline_features) {
-        if (inner_data.first >= dataset->num_total_features_) {
+        if (inner_data.first == weight_idx_) {
+          dataset->metadata_.SetWeightAt(start_idx + i, static_cast<label_t>(inner_data.second));
+        } else if (inner_data.first == group_idx_) {
+          dataset->metadata_.SetQueryAt(start_idx + i, static_cast<data_size_t>(inner_data.second));
+        }
+        const int column = FeatureIndex(inner_data.first);
+        if (column < 0 || column >= dataset->num_total_features_) {
           continue;
         }
-        int feature_idx = dataset->used_feature_map_[inner_data.first];
+        int feature_idx = dataset->used_feature_map_[column];
         if (feature_idx >= 0) {
           is_feature_added[feature_idx] = true;
           // if is used feature
@@ -1442,12 +1504,6 @@ void DatasetLoader::ExtractFeaturesFromFile(const char* filename, const Parser* 
           dataset->feature_groups_[group]->PushData(tid, sub_feature, start_idx + i, inner_data.second);
           if (dataset->has_raw()) {
             feature_row[feature_idx] = static_cast<float>(inner_data.second);
-          }
-        } else {
-          if (inner_data.first == weight_idx_) {
-            dataset->metadata_.SetWeightAt(start_idx + i, static_cast<label_t>(inner_data.second));
-          } else if (inner_data.first == group_idx_) {
-            dataset->metadata_.SetQueryAt(start_idx + i, static_cast<data_size_t>(inner_data.second));
           }
         }
       }
