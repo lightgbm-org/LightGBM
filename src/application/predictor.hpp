@@ -13,6 +13,7 @@
 #include <LightGBM/utils/openmp_wrapper.h>
 #include <LightGBM/utils/text_reader.h>
 
+#include <algorithm>
 #include <string>
 #include <cstdio>
 #include <cstring>
@@ -174,13 +175,40 @@ class Predictor {
     if (parser == nullptr) {
       Log::Fatal("Could not recognize the data format of data file %s", data_filename);
     }
-    if (!header && !disable_shape_check && parser->NumFeatures() != boosting_->MaxFeatureIdx() + 1) {
+    std::vector<int> metadata_columns;
+    if (!header && boosting_->ParserConfigStr().empty()) {
+      if (boosting_->WeightIdx() >= 0) {
+        metadata_columns.push_back(boosting_->WeightIdx());
+      }
+      if (boosting_->GroupIdx() >= 0 && boosting_->GroupIdx() != boosting_->WeightIdx()) {
+        metadata_columns.push_back(boosting_->GroupIdx());
+      }
+      std::sort(metadata_columns.begin(), metadata_columns.end());
+    }
+    const int num_features = boosting_->MaxFeatureIdx() + 1;
+    const bool has_metadata = !metadata_columns.empty() &&
+      parser->NumFeatures() == num_features + static_cast<int>(metadata_columns.size());
+    const int parsed_features = parser->NumFeatures() -
+      (has_metadata ? static_cast<int>(metadata_columns.size()) : 0);
+    if (!header && !disable_shape_check && parsed_features != num_features) {
       Log::Fatal("The number of features in data (%d) is not the same as it was in training data (%d).\n" \
                  "You can set ``predict_disable_shape_check=true`` to discard this error, but please be aware what you are doing.", parser->NumFeatures(), boosting_->MaxFeatureIdx() + 1);
     }
     TextReader<data_size_t> predict_data_reader(data_filename, header);
     std::vector<int> feature_remapper(parser->NumFeatures(), -1);
     bool need_adjust = false;
+    if (has_metadata) {
+      for (int column : metadata_columns) {
+        CHECK_LT(column, parser->NumFeatures());
+      }
+      int next_feature = 0;
+      for (int column = 0; column < parser->NumFeatures(); ++column) {
+        if (!std::binary_search(metadata_columns.begin(), metadata_columns.end(), column)) {
+          feature_remapper[column] = next_feature++;
+        }
+      }
+      need_adjust = true;
+    }
     // skip raw feature remapping if trained model has parser config str which may contain actual feature names.
     if (header && boosting_->ParserConfigStr().empty()) {
       std::string first_line = predict_data_reader.first_line();

@@ -261,6 +261,8 @@ class Boosting {
   * \return index of label column
   */
   virtual int LabelIdx() const = 0;
+  virtual int WeightIdx() const { return -1; }
+  virtual int GroupIdx() const { return -1; }
 
   /*!
   * \brief Get number of weak sub-models

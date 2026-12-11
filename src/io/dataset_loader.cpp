@@ -233,6 +233,8 @@ Dataset* DatasetLoader::LoadFromFile(const char* filename, int rank, int num_mac
     }
     dataset->data_filename_ = filename;
     dataset->label_idx_ = label_idx_;
+    dataset->weight_idx_ = weight_idx_;
+    dataset->group_idx_ = group_idx_;
     dataset->metadata_.Init(filename);
     if (!config_.two_round) {
       // read data to memory
@@ -320,6 +322,8 @@ Dataset* DatasetLoader::LoadFromFileAlignWithOtherDataset(const char* filename, 
     }
     dataset->data_filename_ = filename;
     dataset->label_idx_ = label_idx_;
+    dataset->weight_idx_ = weight_idx_;
+    dataset->group_idx_ = group_idx_;
     dataset->metadata_.Init(filename);
     if (!config_.two_round) {
       // read data in memory
@@ -387,7 +391,7 @@ Dataset* DatasetLoader::LoadFromSerializedReference(const char* binary_data, siz
   size_t size_of_header = *(reinterpret_cast<const size_t*>(mem_ptr));
   mem_ptr += sizeof(size_t);
 
-  LoadHeaderFromMemory(dataset.get(), mem_ptr);
+  LoadHeaderFromMemory(dataset.get(), mem_ptr, size_of_header);
   dataset->num_data_ = num_data;  // update to the given num_data
   mem_ptr += size_of_header;
 
@@ -470,7 +474,7 @@ Dataset* DatasetLoader::LoadFromBinFile(const char* data_filename, const char* b
   }
   // get header
   const char* mem_ptr = buffer.data();
-  LoadHeaderFromMemory(dataset.get(), mem_ptr);
+  LoadHeaderFromMemory(dataset.get(), mem_ptr, size_of_head);
 
   // read size of meta data
   read_cnt = reader->Read(buffer.data(), sizeof(size_t));
@@ -764,7 +768,7 @@ Dataset* DatasetLoader::ConstructFromSampleData(double** sample_values,
 
 // ---- private functions ----
 
-void DatasetLoader::LoadHeaderFromMemory(Dataset* dataset, const char* buffer) {
+void DatasetLoader::LoadHeaderFromMemory(Dataset* dataset, const char* buffer, size_t header_size) {
   // get header
   const char* mem_ptr = buffer;
   dataset->num_data_ = *(reinterpret_cast<const data_size_t*>(mem_ptr));
@@ -886,6 +890,16 @@ void DatasetLoader::LoadHeaderFromMemory(Dataset* dataset, const char* buffer) {
       dataset->forced_bin_bounds_[i].push_back(bound);
     }
     mem_ptr += num_bounds * sizeof(double);
+  }
+  dataset->weight_idx_ = -1;
+  dataset->group_idx_ = -1;
+  CHECK_LE(static_cast<size_t>(mem_ptr - buffer), header_size);
+  const size_t remaining = header_size - static_cast<size_t>(mem_ptr - buffer);
+  if (remaining != 0) {
+    CHECK_EQ(remaining, 2 * VirtualFileWriter::AlignedSize(sizeof(int)));
+    dataset->weight_idx_ = *reinterpret_cast<const int*>(mem_ptr);
+    mem_ptr += VirtualFileWriter::AlignedSize(sizeof(int));
+    dataset->group_idx_ = *reinterpret_cast<const int*>(mem_ptr);
   }
 }
 

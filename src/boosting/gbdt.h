@@ -70,6 +70,9 @@ class GBDT : public GBDTBase {
   */
   void MergeFrom(const Boosting* other) override {
     auto other_gbdt = reinterpret_cast<const GBDT*>(other);
+    if ((weight_idx_ >= 0 || group_idx_ >= 0) && max_feature_idx_ != other_gbdt->max_feature_idx_) {
+      Log::Fatal("Cannot continue training: the initial model and compacted text data have different feature layouts");
+    }
     // tmp move to other vector
     auto original_models = std::move(models_);
     models_ = std::vector<std::unique_ptr<Tree>>();
@@ -407,6 +410,8 @@ class GBDT : public GBDTBase {
   * \return index of label column
   */
   inline int LabelIdx() const override { return label_idx_; }
+  inline int WeightIdx() const override { return weight_idx_; }
+  inline int GroupIdx() const override { return group_idx_; }
 
   /*!
   * \brief Get number of weak sub-models
@@ -599,6 +604,8 @@ class GBDT : public GBDTBase {
   int num_class_;
   /*! \brief Index of label column */
   data_size_t label_idx_;
+  int weight_idx_ = -1;
+  int group_idx_ = -1;
   /*! \brief number of used model */
   int num_iteration_for_pred_;
   /*! \brief Start iteration of used model */

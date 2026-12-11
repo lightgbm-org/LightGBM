@@ -899,6 +899,8 @@ class Dataset {
 
   /*! \brief Get the index of label column */
   inline int label_idx() const { return label_idx_; }
+  inline int weight_idx() const { return weight_idx_; }
+  inline int group_idx() const { return group_idx_; }
 
   /*! \brief Get names of current data set */
   inline const std::vector<std::string>& feature_names() const { return feature_names_; }
@@ -1042,6 +1044,9 @@ class Dataset {
   Metadata metadata_;
   /*! \brief index of label column */
   int label_idx_ = 0;
+  // Original non-label text column indices, before feature-schema compaction.
+  int weight_idx_ = -1;
+  int group_idx_ = -1;
   /*! \brief store feature names */
   std::vector<std::string> feature_names_;
   /*! \brief serialized versions */

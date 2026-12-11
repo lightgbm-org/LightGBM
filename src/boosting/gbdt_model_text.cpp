@@ -32,6 +32,8 @@ std::string GBDT::DumpModel(int start_iteration, int num_iteration, int feature_
   str_buf << "\"num_class\":" << num_class_ << "," << '\n';
   str_buf << "\"num_tree_per_iteration\":" << num_tree_per_iteration_ << "," << '\n';
   str_buf << "\"label_index\":" << label_idx_ << "," << '\n';
+  str_buf << "\"weight_index\":" << weight_idx_ << "," << '\n';
+  str_buf << "\"group_index\":" << group_idx_ << "," << '\n';
   str_buf << "\"max_feature_idx\":" << max_feature_idx_ << "," << '\n';
   if (objective_function_ != nullptr) {
     str_buf << "\"objective\":\"" << objective_function_->ToString() << "\",\n";
@@ -324,6 +326,8 @@ std::string GBDT::SaveModelToString(int start_iteration, int num_iteration, int 
   ss << "num_tree_per_iteration=" << num_tree_per_iteration_ << '\n';
   // output label index
   ss << "label_index=" << label_idx_ << '\n';
+  ss << "weight_index=" << weight_idx_ << '\n';
+  ss << "group_index=" << group_idx_ << '\n';
   // output max_feature_idx
   ss << "max_feature_idx=" << max_feature_idx_ << '\n';
   // output objective
@@ -477,6 +481,16 @@ bool GBDT::LoadModelFromString(const char* buffer, size_t len) {
   } else {
     Log::Fatal("Model file doesn't specify the label index");
     return false;
+  }
+
+  // Missing keys preserve the feature layout of models saved before compaction.
+  weight_idx_ = -1;
+  group_idx_ = -1;
+  if (key_vals.count("weight_index")) {
+    Common::Atoi(key_vals["weight_index"].c_str(), &weight_idx_);
+  }
+  if (key_vals.count("group_index")) {
+    Common::Atoi(key_vals["group_index"].c_str(), &group_idx_);
   }
 
   // get max_feature_idx first

@@ -117,6 +117,11 @@ void Application::LoadData() {
     // load data for single machine
     train_data_.reset(dataset_loader.LoadFromFile(config_.data.c_str(), 0, 1));
   }
+  if (predict_fun != nullptr &&
+      (train_data_->weight_idx() >= 0 || train_data_->group_idx() >= 0) &&
+      train_data_->num_total_features() != boosting_->MaxFeatureIdx() + 1) {
+    Log::Fatal("Cannot continue training: the initial model and compacted text data have different feature layouts");
+  }
   // need save binary file
   if (config_.save_binary) {
     train_data_->SaveBinaryFile(nullptr);

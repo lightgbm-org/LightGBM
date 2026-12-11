@@ -761,6 +761,8 @@ void Dataset::CopyFeatureMapperFrom(const Dataset* dataset) {
   num_total_features_ = dataset->num_total_features_;
   feature_names_ = dataset->feature_names_;
   label_idx_ = dataset->label_idx_;
+  weight_idx_ = dataset->weight_idx_;
+  group_idx_ = dataset->group_idx_;
   real_feature_idx_ = dataset->real_feature_idx_;
   feature2group_ = dataset->feature2group_;
   feature2subfeature_ = dataset->feature2subfeature_;
@@ -818,6 +820,8 @@ void Dataset::CreateValid(const Dataset* dataset) {
   num_total_features_ = dataset->num_total_features_;
   feature_names_ = dataset->feature_names_;
   label_idx_ = dataset->label_idx_;
+  weight_idx_ = dataset->weight_idx_;
+  group_idx_ = dataset->group_idx_;
   real_feature_idx_ = dataset->real_feature_idx_;
   forced_bin_bounds_ = dataset->forced_bin_bounds_;
   device_type_ = dataset->device_type_;
@@ -1184,6 +1188,9 @@ size_t Dataset::GetSerializedHeaderSize() {
       VirtualFileWriter::AlignedSize(sizeof(int));
   }
 
+  if (weight_idx_ >= 0 || group_idx_ >= 0) {
+    size_of_header += 2 * VirtualFileWriter::AlignedSize(sizeof(int));
+  }
   return size_of_header;
 }
 
@@ -1238,6 +1245,11 @@ void Dataset::SerializeHeader(BinaryWriter* writer) {
     for (size_t j = 0; j < forced_bin_bounds_[i].size(); ++j) {
       writer->Write(&forced_bin_bounds_[i][j], sizeof(double));
     }
+  }
+  // Optional header extension. Older binaries have no metadata-column mapping.
+  if (weight_idx_ >= 0 || group_idx_ >= 0) {
+    writer->AlignedWrite(&weight_idx_, sizeof(weight_idx_));
+    writer->AlignedWrite(&group_idx_, sizeof(group_idx_));
   }
 }
 
