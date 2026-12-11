@@ -5141,6 +5141,77 @@ def test_bagging_by_query_in_lambdarank():
     assert ndcg_score_no_bagging_by_query >= ndcg_score - 0.1
 
 
+def test_bagging_by_query_updates_out_of_bag_scores():
+    # bagging_fraction / bagging_freq > 0.5 disables the internal "subset" path for
+    # bagging, so out-of-bag data scores have to be updated explicitly. This checks
+    # that the internal additive training scores stay equal to the predictions of
+    # the trained model, which only holds if out-of-bag scores are updated correctly.
+    rng = np.random.RandomState(0)
+    group = np.array([10] * 20, dtype=np.int32)
+    X = rng.rand(int(group.sum()), 4)
+    y = rng.randint(0, 4, size=int(group.sum()))
+    params = {
+        "objective": "lambdarank",
+        "metric": "ndcg",
+        "ndcg_eval_at": [5],
+        "bagging_by_query": True,
+        "bagging_fraction": 0.6,
+        "bagging_freq": 1,
+        "num_leaves": 8,
+        "min_data_in_leaf": 5,
+        "learning_rate": 0.1,
+        "seed": 1,
+        "verbose": -1,
+        "num_threads": 4,
+    }
+    train_set = lgb.Dataset(X, label=y, group=group).construct()
+    booster = lgb.Booster(params, train_set)
+    for _ in range(10):
+        booster.update()
+
+    expected = booster.predict(X, raw_score=True)
+
+    def _max_abs_diff(preds, _data):
+        return "max_abs_diff", float(np.max(np.abs(preds - expected))), False
+
+    evals = booster.eval_train(feval=_max_abs_diff)
+    max_abs_diff = next(ev.metric_value for ev in evals if ev.metric_name == "max_abs_diff")
+    assert max_abs_diff < 1e-6
+
+
+def test_bagging_by_query_without_bagging():
+    # When bagging is disabled, bagging_by_query must compute gradients for all data
+    # instead of reading (stale) sampled query indices, so it should match plain training.
+    rng = np.random.RandomState(0)
+    group = np.array([10] * 10, dtype=np.int32)
+    X = rng.rand(int(group.sum()), 4)
+    y = rng.randint(0, 4, size=int(group.sum()))
+    base_params = {
+        "objective": "lambdarank",
+        "metric": "ndcg",
+        "ndcg_eval_at": [5],
+        "bagging_fraction": 1.0,
+        "bagging_freq": 1,
+        "num_leaves": 8,
+        "min_data_in_leaf": 5,
+        "learning_rate": 0.1,
+        "seed": 1,
+        "verbose": -1,
+        "num_threads": 1,
+    }
+
+    def _train(**extra):
+        train_set = lgb.Dataset(X, label=y, group=group).construct()
+        booster = lgb.Booster(dict(base_params, **extra), train_set)
+        for _ in range(10):
+            booster.update()
+        return booster.predict(X, raw_score=True)
+
+    preds_without_bagging_by_query = _train(bagging_by_query=False)
+    preds_with_bagging_by_query = _train(bagging_by_query=True)
+    np.testing.assert_allclose(preds_with_bagging_by_query, preds_without_bagging_by_query)
+
+
 def test_equal_predict_from_row_major_and_col_major_data():
     X_row, y = make_synthetic_regression()
     assert X_row.flags["C_CONTIGUOUS"]
