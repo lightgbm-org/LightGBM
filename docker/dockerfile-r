@@ -8,6 +8,7 @@ RUN apt-get update && \
     apt-get install -y --no-install-recommends \
         build-essential \
         libomp-dev && \
+    # remove 'apt' index metadata (not needed after installs are done)
     rm -rf /var/lib/apt/lists/* && \
     git clone \
         "${LIGHTGBM_GIT_URL}" \

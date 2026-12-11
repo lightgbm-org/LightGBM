@@ -38,6 +38,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         ocl-icd-opencl-dev \
         gcc \
         g++ && \
+    # remove 'apt' index metadata (not needed after installs are done)
     rm -rf /var/lib/apt/lists/* && \
     apt-get autoremove -y && \
     apt-get clean

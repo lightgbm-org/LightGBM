@@ -36,6 +36,7 @@ RUN apt-get update && \
     # clean
     apt-get autoremove -y && \
     apt-get clean && \
+    # remove 'apt' index metadata (not needed after installs are done)
     rm -rf /var/lib/apt/lists/* && \
     conda clean -a -y && \
     cd .. && \
