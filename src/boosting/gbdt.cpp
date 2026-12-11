@@ -235,8 +235,15 @@ void GBDT::Boosting() {
   int64_t num_score = 0;
   if (config_->bagging_by_query) {
     data_sample_strategy_->Bagging(iter_, tree_learner_.get(), gradients_.data(), hessians_.data());
-    objective_function_->
-      GetGradientsWithSampledQueries(GetTrainingScore(&num_score), data_sample_strategy_->num_sampled_queries(), data_sample_strategy_->sampled_query_indices(), gradients_pointer_, hessians_pointer_);
+    if (data_sample_strategy_->bag_data_cnt() < num_data_) {
+      objective_function_->
+        GetGradientsWithSampledQueries(GetTrainingScore(&num_score), data_sample_strategy_->num_sampled_queries(), data_sample_strategy_->sampled_query_indices(), gradients_pointer_, hessians_pointer_);
+    } else {
+      // No data was left out of the bag (e.g. bagging is effectively disabled),
+      // so gradients are needed for all data.
+      objective_function_->
+        GetGradients(GetTrainingScore(&num_score), gradients_pointer_, hessians_pointer_);
+    }
   } else {
     objective_function_->
       GetGradients(GetTrainingScore(&num_score), gradients_pointer_, hessians_pointer_);
