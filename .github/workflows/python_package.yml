@@ -535,7 +535,7 @@ jobs:
       - test-linux-aarch64
     runs-on: ubuntu-latest
     # publish whenever a new commit is pushed to 'main'
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    # if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     environment:
       name: nightly-python-uploads
       url: https://anaconda.org/lightgbm-packages/lightgbm
