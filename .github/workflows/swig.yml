@@ -14,6 +14,9 @@ env:
   BUILD_ARTIFACTSTAGINGDIRECTORY: '${{ github.workspace }}/artifacts'
   # in CMake-driven builds, parallelize compilation
   CMAKE_BUILD_PARALLEL_LEVEL: 4
+  # parallelize compilation if 'make' is invoked
+  # (can happen, for example, if Homebrew doesn't have bottles)
+  MAKEFLAGS: "-j4"
   # all SWIG jobs produce artifacts
   PRODUCES_ARTIFACTS: 'true'
   # all jobs here have the same 'TASK'

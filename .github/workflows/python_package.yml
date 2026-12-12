@@ -21,6 +21,9 @@ env:
   CMAKE_BUILD_PARALLEL_LEVEL: 4
   # avoid interactive prompts in Debian-based distributions
   DEBIAN_FRONTEND: noninteractive
+  # parallelize compilation if 'make' is invoked
+  # (can happen, for example, if Homebrew doesn't have bottles)
+  MAKEFLAGS: "-j4"
   # On runners using nvidia-container-runtime with Docker, ensure GPUs are available to running processes.
   #
   # ref: https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/docker-specialized.html
