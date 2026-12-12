@@ -19,7 +19,16 @@ if [[ $OS_NAME == "macos" ]]; then
     xcode_path="/Applications/Xcode_16.0.app/Contents/Developer"
     sudo xcode-select -s "${xcode_path}" || exit 1
     if  [[ $COMPILER == "clang" ]]; then
-        brew install libomp
+        if [[ "${ARCH}" == "x86_64" ]]; then
+            # Homebrew no longer has libomp bottles for Intel macOS, so use a pinned prebuilt one instead.
+            #
+            # The R-package job is skipped because it gets OpenMP from its 'pixi' environment.
+            if [[ "${TASK}" != "r-package" ]]; then
+                "$(dirname "$0")/install-libomp-macos.sh"
+            fi
+        else
+            brew install libomp
+        fi
     else  # gcc
         brew install 'gcc@14'
     fi

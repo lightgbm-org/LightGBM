@@ -294,6 +294,12 @@ jobs:
           fetch-depth: 5
           persist-credentials: false
           submodules: true
+      - name: Cache libomp on Intel macOS
+        if: matrix.os == 'macos-15-intel'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/.cache/lightgbm-ci/libomp
+          key: libomp-${{ hashFiles('.ci/install-libomp-macos.sh') }}
       - name: Set up Python on Windows
         if: startsWith(matrix.os, 'windows') && matrix.setup-conda == 'false'
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
