@@ -124,6 +124,45 @@ def test_dataset_construct_fuzzy_boolean(tmp_path):
     assert_datasets_equal(tmp_path, ds_bool, ds_float)
 
 
+def test_pandas_dataset_avoids_dense_copies():
+    pytest.importorskip("pyarrow")
+
+    floats = pd.DataFrame(
+        {
+            "x": np.array([1, 2, 3], dtype=np.float32),
+            "y": np.array([4, 5, 6], dtype=np.float32),
+        }
+    )
+    init_numpy = lgb.Dataset._Dataset__init_from_np2d
+    with mock.patch.object(lgb.Dataset, "_Dataset__init_from_np2d", autospec=True, side_effect=init_numpy) as numpy_spy:
+        lgb.Dataset(floats, label=[0, 1, 0]).construct()
+
+    numpy_spy.assert_called_once()
+    mat = numpy_spy.call_args.kwargs["mat"]
+    expected = floats.to_numpy()
+    assert mat.dtype == np.float32
+    np.testing.assert_array_equal(mat, expected)
+    assert np.shares_memory(mat, expected)
+
+    mixed = pd.DataFrame(
+        {
+            "x": [1.0, 2.0, 3.0],
+            "y": pd.Categorical(["a", "b", "a"]),
+        }
+    )
+    init_arrow = lgb.Dataset._Dataset__init_from_narwhals
+    with mock.patch.object(
+        lgb.Dataset, "_Dataset__init_from_narwhals", autospec=True, side_effect=init_arrow
+    ) as arrow_spy:
+        lgb.Dataset(mixed, label=[0, 1, 0]).construct()
+
+    arrow_spy.assert_called_once()
+    data = arrow_spy.call_args.kwargs["data"].to_native()
+    assert list(data.columns) == list(mixed.columns)
+    np.testing.assert_array_equal(data["x"], mixed["x"])
+    np.testing.assert_array_equal(data["y"], [0, 1, 0])
+
+
 # -------------------------------------------- FIELDS ------------------------------------------- #
 
 
@@ -604,6 +643,7 @@ def test_pandas_categorical_code_conversion_doesnt_modify_original_data(feature_
 
 
 def test_dataset_and_predict_use_float32_matrix(rng):
+    pytest.importorskip("pyarrow")
     categories = [f"c{i}" for i in range(50)]
     values = [categories[i % 50] for i in range(600)]
     values[1] = None
@@ -616,20 +656,20 @@ def test_dataset_and_predict_use_float32_matrix(rng):
     )
     y = rng.uniform(size=600)
 
-    init_from_np2d = lgb.Dataset._Dataset__init_from_np2d
+    init_from_narwhals = lgb.Dataset._Dataset__init_from_narwhals
     with mock.patch.object(
-        lgb.Dataset, "_Dataset__init_from_np2d", autospec=True, side_effect=init_from_np2d
+        lgb.Dataset, "_Dataset__init_from_narwhals", autospec=True, side_effect=init_from_narwhals
     ) as mock_init:
         dataset = lgb.Dataset(df, label=y, params=dummy_dataset_params()).construct()
-    assert mock_init.call_args.kwargs["mat"].dtype == np.float32
+    assert (mock_init.call_args.kwargs["data"].to_native().dtypes == np.float32).all()
 
     bst = lgb.train({"verbose": -1, "min_data_in_leaf": 1}, dataset, num_boost_round=2)
-    pred_for_np2d = lgb.basic._InnerPredictor._InnerPredictor__pred_for_np2d
+    pred_for_narwhals = lgb.basic._InnerPredictor._InnerPredictor__pred_for_narwhals
     with mock.patch.object(
-        lgb.basic._InnerPredictor, "_InnerPredictor__pred_for_np2d", autospec=True, side_effect=pred_for_np2d
+        lgb.basic._InnerPredictor, "_InnerPredictor__pred_for_narwhals", autospec=True, side_effect=pred_for_narwhals
     ) as mock_pred:
         bst.predict(df)
-    assert mock_pred.call_args.kwargs["mat"].dtype == np.float32
+    assert (mock_pred.call_args.kwargs["data"].to_native().dtypes == np.float32).all()
 
 
 # ---------------------------------------- DTYPE VALIDATION --------------------------------------- #
