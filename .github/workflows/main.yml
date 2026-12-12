@@ -42,8 +42,8 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    secrets:
-      anaconda-token: ${{ secrets.ANACONDA_API_TOKEN_LIGHTGBM_PACKAGES }}
+    # needed for GitHub Environment credentials (like the nightly uploads token) to be visible to the called workflow
+    secrets: inherit  # zizmor: ignore[secrets-inherit]
   test-r:
     uses: ./.github/workflows/r_package.yml
     permissions:
