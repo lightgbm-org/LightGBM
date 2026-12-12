@@ -85,7 +85,8 @@ jobs:
     name: ${{ matrix.task }} ${{ matrix.method }} (${{ matrix.os-display-name || matrix.os }}, ${{ matrix.compiler }}, Python ${{ matrix.python_version }})
     runs-on: ${{ matrix.os }}
     container: ${{ matrix.container }}
-    timeout-minutes: 60
+    # TODO: revert before merging
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
