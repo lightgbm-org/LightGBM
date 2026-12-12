@@ -2,6 +2,10 @@ name: Python-package
 
 on:
   workflow_call:
+    secrets:
+      ANACONDA_API_TOKEN_LIGHTGBM_PACKAGES:
+        description: 'Token for uploading nightly packages to anaconda.org (only used on pushes to main)'
+        required: false
 
 # default to 0 permissions
 # (job-level overrides add the minimal permissions needed)
@@ -17,6 +21,9 @@ env:
   CMAKE_BUILD_PARALLEL_LEVEL: 4
   # avoid interactive prompts in Debian-based distributions
   DEBIAN_FRONTEND: noninteractive
+  # parallelize compilation if 'make' is invoked
+  # (can happen, for example, if Homebrew doesn't have bottles)
+  MAKEFLAGS: "-j4"
   # On runners using nvidia-container-runtime with Docker, ensure GPUs are available to running processes.
   #
   # ref: https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/docker-specialized.html
@@ -531,7 +538,7 @@ jobs:
       - test-linux-aarch64
     runs-on: ubuntu-latest
     # publish whenever a new commit is pushed to 'main'
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    # if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     environment:
       name: nightly-python-uploads
       url: https://anaconda.org/lightgbm-packages/lightgbm
