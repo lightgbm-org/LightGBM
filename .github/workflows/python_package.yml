@@ -2,6 +2,10 @@ name: Python-package
 
 on:
   workflow_call:
+    secrets:
+      ANACONDA_API_TOKEN_LIGHTGBM_PACKAGES:
+        description: 'Token for uploading nightly packages to anaconda.org (only used on pushes to main)'
+        required: false
 
 # default to 0 permissions
 # (job-level overrides add the minimal permissions needed)
