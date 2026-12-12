@@ -36,7 +36,12 @@ if [[ $OS_NAME == "macos" ]]; then
         brew install open-mpi
     fi
     if [[ $TASK == "swig" ]]; then
-        brew install swig
+        if [[ "${ARCH}" == "x86_64" ]]; then
+            # Homebrew no longer has swig bottles for Intel macOS, so build a pinned version from source instead.
+            "$(dirname "$0")/install-swig-macos.sh"
+        else
+            brew install swig
+        fi
     fi
 else  # Linux
     if type -f apt > /dev/null 2>&1; then

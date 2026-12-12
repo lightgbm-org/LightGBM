@@ -59,6 +59,13 @@ jobs:
         with:
           path: ~/.cache/lightgbm-ci/libomp
           key: libomp-${{ hashFiles('.ci/install-libomp-macos.sh') }}
+      - name: Cache SWIG build on Intel macOS
+        if: matrix.os == 'macos-15-intel'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/.cache/lightgbm-ci/swig
+          # SWIG is compiled for the runner's architecture, unlike the universal libomp
+          key: swig-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.ci/install-swig-macos.sh') }}
       - name: Setup and run tests on Linux and macOS
         if: startsWith(matrix.os, 'macos') || startsWith(matrix.os, 'ubuntu')
         shell: bash
