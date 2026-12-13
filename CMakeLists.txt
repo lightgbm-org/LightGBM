@@ -744,6 +744,7 @@ if(BUILD_CPP_TEST)
       tests/cpp_tests/test_single_row.cpp
       tests/cpp_tests/test_split_info.cpp
       tests/cpp_tests/test_stream.cpp
+      tests/cpp_tests/test_weighted_percentile.cpp
       tests/cpp_tests/testutils.cpp
     )
   if(MSVC)

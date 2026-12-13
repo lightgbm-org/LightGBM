@@ -10,8 +10,14 @@
 #include <LightGBM/objective_function.h>
 #include <LightGBM/utils/array_args.h>
 
-#include <string>
 #include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <cstring>
+#include <limits>
+#include <memory>
+#include <string>
+#include <utility>
 #include <vector>
 
 namespace LightGBM {
@@ -48,45 +54,145 @@ namespace LightGBM {
     }                                                                     \
   }\
 
+inline uint32_t FloatToSortableKey(float v) {
+  uint32_t bits;
+  std::memcpy(&bits, &v, sizeof(bits));
+  if (bits == (uint32_t{1} << 31)) {
+    bits = 0;  // normalize -0.0f to +0.0f so ties preserve original order
+  }
+  const uint32_t mask = (bits >> 31) ? ~uint32_t{0} : (uint32_t{1} << 31);
+  return bits ^ mask;
+}
+
+inline uint64_t FloatToSortableKey(double v) {
+  uint64_t bits;
+  std::memcpy(&bits, &v, sizeof(bits));
+  if (bits == (uint64_t{1} << 63)) {
+    bits = 0;  // normalize -0.0 to +0.0 so ties preserve original order
+  }
+  const uint64_t mask = (bits >> 63) ? ~uint64_t{0} : (uint64_t{1} << 63);
+  return bits ^ mask;
+}
+
+template <typename T, typename DataReader, typename WeightReader>
+inline T WeightedPercentile(DataReader data_reader, WeightReader weight_reader,
+                            data_size_t cnt_data, double alpha) {
+  if (cnt_data <= 1) {
+    return data_reader(0);
+  }
+  struct WeightedValue {
+    T val;
+    label_t weight;
+  };
+  std::unique_ptr<WeightedValue[]> items(new WeightedValue[cnt_data]);
+  std::unique_ptr<WeightedValue[]> tmp;
+  const WeightedValue* sorted = items.get();
+
+  constexpr data_size_t kRadixSortThreshold = 256;
+  if constexpr (std::numeric_limits<T>::is_iec559 &&
+                (sizeof(T) == 4 || sizeof(T) == 8)) {
+    if (cnt_data >= kRadixSortThreshold) {
+      constexpr int kNumPasses = static_cast<int>(sizeof(T));
+      uint32_t counts[kNumPasses][256] = {};
+      bool has_nan = false;
+      for (data_size_t i = 0; i < cnt_data; ++i) {
+        const T v = data_reader(i);
+        const label_t w = weight_reader(i);
+        items[i] = {v, w};
+        has_nan |= std::isnan(v);
+        const auto key = FloatToSortableKey(v);
+        for (int p = 0; p < kNumPasses; ++p) {
+          ++counts[p][(key >> (p * 8)) & 0xFF];
+        }
+      }
+      if (has_nan) {
+        std::stable_sort(items.get(), items.get() + cnt_data,
+                         [](const WeightedValue& a, const WeightedValue& b) {
+                           return a.val < b.val;
+                         });
+      } else {
+        tmp.reset(new WeightedValue[cnt_data]);
+        WeightedValue* src = items.get();
+        WeightedValue* dst = tmp.get();
+        for (int p = 0; p < kNumPasses; ++p) {
+          uint32_t* c = counts[p];
+          const int shift = p * 8;
+          const uint32_t first_byte = static_cast<uint32_t>(
+              (FloatToSortableKey(src[0].val) >> shift) & 0xFF);
+          if (c[first_byte] == static_cast<uint32_t>(cnt_data)) {
+            continue;
+          }
+          uint32_t sum = 0;
+          for (int b = 0; b < 256; ++b) {
+            const uint32_t cnt = c[b];
+            c[b] = sum;
+            sum += cnt;
+          }
+          for (data_size_t i = 0; i < cnt_data; ++i) {
+            const uint32_t bucket = static_cast<uint32_t>(
+                (FloatToSortableKey(src[i].val) >> shift) & 0xFF);
+            dst[c[bucket]++] = src[i];
+          }
+          std::swap(src, dst);
+        }
+        sorted = src;
+      }
+    } else {
+      for (data_size_t i = 0; i < cnt_data; ++i) {
+        items[i] = {data_reader(i), weight_reader(i)};
+      }
+      std::stable_sort(items.get(), items.get() + cnt_data,
+                       [](const WeightedValue& a, const WeightedValue& b) {
+                         return a.val < b.val;
+                       });
+    }
+  } else {
+    for (data_size_t i = 0; i < cnt_data; ++i) {
+      items[i] = {data_reader(i), weight_reader(i)};
+    }
+    std::stable_sort(items.get(), items.get() + cnt_data,
+                     [](const WeightedValue& a, const WeightedValue& b) {
+                       return a.val < b.val;
+                     });
+  }
+
+  double total_weight = sorted[0].weight;
+  for (data_size_t i = 1; i < cnt_data; ++i) {
+    total_weight += sorted[i].weight;
+  }
+  const double threshold = total_weight * alpha;
+  double cur_cdf = sorted[0].weight;
+  if (cur_cdf > threshold) {
+    return sorted[0].val;
+  }
+  for (data_size_t i = 1; i < cnt_data; ++i) {
+    const double prev_cdf = cur_cdf;
+    cur_cdf += sorted[i].weight;
+    if (cur_cdf > threshold) {
+      if (i == cnt_data - 1) {
+        return sorted[i].val;
+      }
+      CHECK_GE(threshold, prev_cdf);
+      CHECK_LT(threshold, cur_cdf);
+      const T v1 = sorted[i - 1].val;
+      const T v2 = sorted[i].val;
+      if (cur_cdf - prev_cdf >= 1.0) {
+        return static_cast<T>((threshold - prev_cdf) / (cur_cdf - prev_cdf) *
+                                  (v2 - v1) +
+                              v1);
+      } else {
+        return static_cast<T>(v1);
+      }
+    }
+  }
+  return sorted[cnt_data - 1].val;
+}
+
 #define WeightedPercentileFun(T, data_reader, weight_reader, cnt_data, alpha) \
-  {                                                                           \
-    if (cnt_data <= 1) {                                                      \
-      return data_reader(0);                                                  \
-    }                                                                         \
-    std::vector<data_size_t> sorted_idx(cnt_data);                            \
-    for (data_size_t i = 0; i < cnt_data; ++i) {                              \
-      sorted_idx[i] = i;                                                      \
-    }                                                                         \
-    std::stable_sort(sorted_idx.begin(), sorted_idx.end(),                    \
-                     [&](data_size_t a, data_size_t b) {                      \
-                       return data_reader(a) < data_reader(b);                \
-                     });                                                      \
-    std::vector<double> weighted_cdf(cnt_data);                               \
-    weighted_cdf[0] = weight_reader(sorted_idx[0]);                           \
-    for (data_size_t i = 1; i < cnt_data; ++i) {                              \
-      weighted_cdf[i] = weighted_cdf[i - 1] + weight_reader(sorted_idx[i]);   \
-    }                                                                         \
-    double threshold = weighted_cdf[cnt_data - 1] * alpha;                    \
-    size_t pos = std::upper_bound(weighted_cdf.begin(), weighted_cdf.end(),   \
-                                  threshold) -                                \
-                 weighted_cdf.begin();                                        \
-    pos = std::min(pos, static_cast<size_t>(cnt_data - 1));                   \
-    if (pos == 0 || pos == static_cast<size_t>(cnt_data - 1)) {               \
-      return data_reader(sorted_idx[pos]);                                    \
-    }                                                                         \
-    CHECK_GE(threshold, weighted_cdf[pos - 1]);                               \
-    CHECK_LT(threshold, weighted_cdf[pos]);                                   \
-    T v1 = data_reader(sorted_idx[pos - 1]);                                  \
-    T v2 = data_reader(sorted_idx[pos]);                                      \
-    if (weighted_cdf[pos] - weighted_cdf[pos - 1] >= 1.0) {                   \
-      return static_cast<T>((threshold - weighted_cdf[pos - 1]) /             \
-                                (weighted_cdf[pos] - weighted_cdf[pos - 1]) * \
-                                (v2 - v1) +                                   \
-                            v1);                                              \
-    } else {                                                                  \
-      return static_cast<T>(v1);                                              \
-    }                                                                         \
-  }\
+  return WeightedPercentile<T>(                                               \
+      [&](data_size_t wp_idx) { return data_reader(wp_idx); },                \
+      [&](data_size_t wp_idx) { return weight_reader(wp_idx); },              \
+      cnt_data, alpha)
 
 /*!
 * \brief Objective function for regression
