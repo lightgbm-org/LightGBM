@@ -1513,3 +1513,80 @@ def test_eval_result_with_std_dev_works():
 
     # reports as a cv() tuple
     assert eval_result.is_cv_result() is True
+
+
+def test_booster_update_resets_training_data_on_version_change(rng):
+    X = rng.uniform(size=(100, 4))
+    y = rng.uniform(size=100)
+    train_set = lgb.Dataset(X, label=y, free_raw_data=False).construct()
+    params = {"objective": "regression", "num_leaves": 4, "verbose": -1}
+
+    bst = lgb.Booster(params=params, train_set=train_set)
+    bst.update()
+    initial_version = bst.train_set_version
+    assert bst.current_iteration() == 1
+
+    train_set.set_weight(rng.uniform(0.5, 1.5, size=100))
+    assert train_set.version > initial_version
+
+    bst.update()
+    assert bst.train_set_version == train_set.version
+    assert bst.current_iteration() == 2
+
+
+def test_booster_update_with_new_train_set(rng):
+    X = rng.uniform(size=(100, 4))
+    y1 = rng.uniform(size=100)
+    y2 = y1 + 10.0
+    train_set_1 = lgb.Dataset(X, label=y1, free_raw_data=False).construct()
+    train_set_2 = lgb.Dataset(X, label=y2, reference=train_set_1, free_raw_data=False).construct()
+    params = {"objective": "regression", "num_leaves": 4, "verbose": -1}
+
+    bst = lgb.Booster(params=params, train_set=train_set_1)
+    bst.update()
+    preds_before = bst.predict(X)
+
+    bst.update(train_set=train_set_2)
+    assert bst.train_set is train_set_2
+    assert bst.train_set_version == train_set_2.version
+    assert bst.current_iteration() == 2
+    assert np.mean(bst.predict(X)) > np.mean(preds_before)
+
+
+def test_booster_update_invalid_train_set_raises(rng):
+    X = rng.uniform(size=(50, 4))
+    y = rng.uniform(size=50)
+    train_set = lgb.Dataset(X, label=y, free_raw_data=False).construct()
+    params = {"objective": "regression", "num_leaves": 4, "verbose": -1}
+
+    bst = lgb.Booster(params=params, train_set=train_set)
+    with pytest.raises(TypeError, match="Training data should be Dataset instance, met ndarray"):
+        bst.update(train_set=X)
+
+    init_model = lgb.train(params, lgb.Dataset(X, label=y), num_boost_round=1)
+    train_set_with_predictor = lgb.Dataset(X, label=y, free_raw_data=False)
+    lgb.train(params, train_set_with_predictor, num_boost_round=1, init_model=init_model)
+    with pytest.raises(
+        lgb.basic.LightGBMError,
+        match="Replace training data failed, you should use same predictor for these data",
+    ):
+        bst.update(train_set=train_set_with_predictor)
+
+
+def test_booster_update_without_fobj_after_custom_objective_raises(rng):
+    X = rng.uniform(size=(50, 4))
+    y = rng.uniform(size=50)
+    train_set = lgb.Dataset(X, label=y).construct()
+    params = {"objective": "regression", "num_leaves": 4, "verbose": -1}
+
+    def custom_obj(preds, data):
+        grad = preds - data.get_label()
+        hess = np.ones_like(grad)
+        return grad, hess
+
+    bst = lgb.Booster(params=params, train_set=train_set)
+    bst.update(fobj=custom_obj)
+    assert bst.current_iteration() == 1
+
+    with pytest.raises(lgb.basic.LightGBMError, match="Cannot update due to null objective function."):
+        bst.update()

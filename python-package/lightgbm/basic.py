@@ -4074,9 +4074,9 @@ class Booster:
 
         def create_node_record(
             tree: Dict[str, Any],
+            feature_names: List[str],
             node_depth: int = 1,
             tree_index: Optional[int] = None,
-            feature_names: Optional[List[str]] = None,
             parent_node: Optional[str] = None,
         ) -> Dict[str, Any]:
             def _get_node_index(
@@ -4093,16 +4093,11 @@ class Booster:
             def _get_split_feature(
                 *,
                 tree: Dict[str, Any],
-                feature_names: Optional[List[str]],
+                feature_names: List[str],
             ) -> Optional[str]:
                 if _is_split_node(tree):
-                    if feature_names is not None:
-                        feature_name = feature_names[tree["split_feature"]]
-                    else:
-                        feature_name = tree["split_feature"]
-                else:
-                    feature_name = None
-                return feature_name
+                    return feature_names[tree["split_feature"]]
+                return None
 
             def _is_single_node_tree(tree: Dict[str, Any]) -> bool:
                 return set(tree.keys()) == {"leaf_value", "leaf_count"}
@@ -4147,9 +4142,9 @@ class Booster:
 
         def tree_dict_to_node_list(
             tree: Dict[str, Any],
+            feature_names: List[str],
             node_depth: int = 1,
             tree_index: Optional[int] = None,
-            feature_names: Optional[List[str]] = None,
             parent_node: Optional[str] = None,
         ) -> List[Dict[str, Any]]:
             node = create_node_record(
