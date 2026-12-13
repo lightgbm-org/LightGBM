@@ -42,9 +42,6 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    # TEMPORARY: only here to test nightly uploads from #7529, remove before merging
-    secrets:
-      ANACONDA_API_TOKEN_LIGHTGBM_PACKAGES: ${{ secrets.ANACONDA_API_TOKEN_LIGHTGBM_PACKAGES }}
   test-r:
     uses: ./.github/workflows/r_package.yml
     permissions:
