@@ -61,6 +61,7 @@ RUN apt-get update && \
     ocl-icd-opencl-dev \
     gcc \
     g++ && \
+    # remove 'apt' index metadata (not needed after installs are done)
     rm -rf /var/lib/apt/lists/*
 
 # Add OpenCL ICD files for LightGBM
