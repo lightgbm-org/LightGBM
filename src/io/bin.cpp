@@ -23,7 +23,16 @@
 
 namespace LightGBM {
 
-BinMapper::BinMapper(): num_bin_(1), is_trivial_(true), bin_type_(BinType::NumericalBin) {
+BinMapper::BinMapper()
+    : num_bin_(1),
+      missing_type_(MissingType::None),
+      is_trivial_(true),
+      sparse_rate_(1.0),
+      bin_type_(BinType::NumericalBin),
+      min_val_(0.0),
+      max_val_(0.0),
+      default_bin_(0),
+      most_freq_bin_(0) {
   bin_upper_bound_.clear();
   bin_upper_bound_.push_back(std::numeric_limits<double>::infinity());
 }
@@ -430,6 +439,14 @@ void BinMapper::FindBin(double* values, int num_sample_values, size_t total_samp
         }
       }
     }
+    categorical_2_bin_.clear();
+    bin_2_categorical_.clear();
+    cnt_in_bin.clear();
+    // Push the dummy bin for NaN
+    bin_2_categorical_.push_back(-1);
+    categorical_2_bin_[-1] = 0;
+    cnt_in_bin.push_back(static_cast<int>(total_sample_cnt));
+    num_bin_ = 1;
     int rest_cnt = static_cast<int>(total_sample_cnt - na_cnt);
     if (rest_cnt > 0) {
       const int SPARSE_RATIO = 100;
@@ -443,21 +460,12 @@ void BinMapper::FindBin(double* values, int num_sample_values, size_t total_samp
       int cut_cnt = static_cast<int>(
           Common::RoundInt((total_sample_cnt - na_cnt) * 0.99f));
       size_t cur_cat_idx = 0;  // index of current category.
-      categorical_2_bin_.clear();
-      bin_2_categorical_.clear();
       int used_cnt = 0;
       int distinct_cnt = static_cast<int>(distinct_values_int.size());
       if (na_cnt > 0) {
         ++distinct_cnt;
       }
       max_bin = std::min(distinct_cnt, max_bin);
-      cnt_in_bin.clear();
-
-      // Push the dummy bin for NaN
-      bin_2_categorical_.push_back(-1);
-      categorical_2_bin_[-1] = 0;
-      cnt_in_bin.push_back(0);
-      num_bin_ = 1;
       while (cur_cat_idx < distinct_values_int.size()
               && (used_cnt < cut_cnt || num_bin_ < max_bin)) {
         if (counts_int[cur_cat_idx] < min_data_in_bin && cur_cat_idx > 1) {
@@ -478,6 +486,8 @@ void BinMapper::FindBin(double* values, int num_sample_values, size_t total_samp
       }
       // fix count of NaN bin
       cnt_in_bin[0] = static_cast<int>(total_sample_cnt - used_cnt);
+    } else {
+      missing_type_ = (na_cnt > 0) ? MissingType::NaN : MissingType::None;
     }
   }
 
@@ -506,6 +516,7 @@ void BinMapper::FindBin(double* values, int num_sample_values, size_t total_samp
     sparse_rate_ =
         static_cast<double>(cnt_in_bin[most_freq_bin_]) / total_sample_cnt;
   } else {
+    most_freq_bin_ = 0;
     sparse_rate_ = 1.0f;
   }
 }
@@ -530,8 +541,10 @@ void BinMapper::CopyTo(char * buffer) const {
   std::memcpy(buffer, &most_freq_bin_, sizeof(most_freq_bin_));
   buffer += VirtualFileWriter::AlignedSize(sizeof(most_freq_bin_));
   if (bin_type_ == BinType::NumericalBin) {
+    CHECK_EQ(bin_upper_bound_.size(), static_cast<size_t>(num_bin_));
     std::memcpy(buffer, bin_upper_bound_.data(), num_bin_ * sizeof(double));
   } else {
+    CHECK_EQ(bin_2_categorical_.size(), static_cast<size_t>(num_bin_));
     std::memcpy(buffer, bin_2_categorical_.data(), num_bin_ * sizeof(int));
   }
 }
@@ -579,8 +592,10 @@ void BinMapper::SaveBinaryToFile(BinaryWriter* writer) const {
   writer->AlignedWrite(&default_bin_, sizeof(default_bin_));
   writer->AlignedWrite(&most_freq_bin_, sizeof(most_freq_bin_));
   if (bin_type_ == BinType::NumericalBin) {
+    CHECK_EQ(bin_upper_bound_.size(), static_cast<size_t>(num_bin_));
     writer->Write(bin_upper_bound_.data(), sizeof(double) * num_bin_);
   } else {
+    CHECK_EQ(bin_2_categorical_.size(), static_cast<size_t>(num_bin_));
     writer->Write(bin_2_categorical_.data(), sizeof(int) * num_bin_);
   }
 }
