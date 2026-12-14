@@ -9,7 +9,7 @@ import pytest
 
 import lightgbm as lgb
 
-from .utils import assert_datasets_equal, np_assert_array_equal
+from .utils import BuildInfo, assert_datasets_equal, np_assert_array_equal
 
 pa = pytest.importorskip("pyarrow")
 
@@ -325,6 +325,7 @@ def test_dataset_construct_groups(group_data, arrow_type):
     ],
 )
 @pytest.mark.parametrize("arrow_type", _INTEGER_TYPES)
+@pytest.mark.skipif(BuildInfo.has_cuda, reason="Positions in learning to rank is not supported in CUDA version yet")
 def test_dataset_construct_position(position_data, arrow_type):
     data = generate_dummy_arrow_table()
     positions = pa.chunked_array(position_data, type=arrow_type)
@@ -337,6 +338,7 @@ def test_dataset_construct_position(position_data, arrow_type):
 
 
 @pytest.mark.parametrize("arrow_type", _INTEGER_TYPES)
+@pytest.mark.skipif(BuildInfo.has_cuda, reason="Positions in learning to rank is not supported in CUDA version yet")
 def test_dataset_construct_position_with_duplicates_and_out_of_order(arrow_type):
     data = generate_dummy_arrow_table()
     positions = pa.chunked_array([[15, 15, 8, 27, 15]], type=arrow_type)
