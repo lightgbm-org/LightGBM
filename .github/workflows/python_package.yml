@@ -2,6 +2,10 @@ name: Python-package
 
 on:
   workflow_call:
+    secrets:
+      ANACONDA_API_TOKEN_LIGHTGBM_PACKAGES:
+        description: 'Token for uploading nightly packages to anaconda.org (only used on pushes to main)'
+        required: false
 
 # default to 0 permissions
 # (job-level overrides add the minimal permissions needed)
@@ -78,7 +82,8 @@ jobs:
     name: ${{ matrix.task }} ${{ matrix.method }} (${{ matrix.os-display-name || matrix.os }}, ${{ matrix.compiler }}, Python ${{ matrix.python_version }})
     runs-on: ${{ matrix.os }}
     container: ${{ matrix.container }}
-    timeout-minutes: 60
+    # TODO: revert to 60 mins as part of https://github.com/lightgbm-org/LightGBM/issues/7575
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
@@ -296,12 +301,12 @@ jobs:
           submodules: true
       - name: Set up Python on Windows
         if: startsWith(matrix.os, 'windows') && matrix.setup-conda == 'false'
-        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: ${{ matrix.python_version }}
       - name: Set up 'pixi' for jobs that need it
         if: matrix.pixi-env != ''
-        uses: prefix-dev/setup-pixi@ad1da6449d9e506fd127fd67ab2d054a769f6a94  # v0.11.2
+        uses: prefix-dev/setup-pixi@9936258fee697aff89b3fed6ca1f80a382ef694e  # v0.11.3
         with:
           environments: ${{ matrix.pixi-env }}
       - name: Setup and run tests on Linux and macOS
