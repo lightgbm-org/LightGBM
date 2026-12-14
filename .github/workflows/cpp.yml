@@ -16,6 +16,9 @@ env:
   BUILD_DIRECTORY: '${{ github.workspace }}'
   # in CMake-driven builds, parallelize compilation
   CMAKE_BUILD_PARALLEL_LEVEL: 4
+  # parallelize compilation if 'make' is invoked
+  # (can happen, for example, on macOS if Homebrew doesn't have bottles)
+  MAKEFLAGS: "-j4"
 
 jobs:
   test:
@@ -67,11 +70,6 @@ jobs:
             os-display-name: 'ubuntu22.04'
             python_version: '3.14'
             setup-conda: 'true'
-          - os: macos-15-intel
-            task: if-else
-            compiler: clang
-            python_version: '3.14'
-            container: null
           - os: ubuntu-latest
             task: if-else
             compiler: gcc

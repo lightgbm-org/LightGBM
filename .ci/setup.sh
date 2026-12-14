@@ -16,16 +16,18 @@ fi
 if [[ $OS_NAME == "macos" ]]; then
     # Check https://github.com/actions/runner-images/tree/main/images/macos for available
     # versions of Xcode
+    #
+    # NOTE: update 'install-libomp-macos.sh' if you update this version for x86_64 jobs
     xcode_path="/Applications/Xcode_16.0.app/Contents/Developer"
     sudo xcode-select -s "${xcode_path}" || exit 1
     if  [[ $COMPILER == "clang" ]]; then
-        if [[ "${ARCH}" == "x86_64" ]]; then
-            # Homebrew no longer has libomp bottles for Intel macOS, so use a pinned prebuilt one instead.
-            #
-            # The R-package job is skipped because it gets OpenMP from its 'pixi' environment.
-            if [[ "${TASK}" != "r-package" ]]; then
-                "$(dirname "$0")/install-libomp-macos.sh"
-            fi
+        # Homebrew stopped provided pre-compiled packages for Intel Macs in mid-2026.
+        # (https://brew.sh/2026/06/11/homebrew-6.0.0/)
+        #
+        # To avoid building 'libomp' from source (which 'brew install libomp' would), use the
+        # pre-built OpenMP built for macOS support by the R Project's macOS maintainer(s).
+        if [[ "${ARCH}" == "x86_64" ]] && [[ "${TASK}" != "r-package" ]]; then
+            "$(dirname "$0")/install-libomp-macos.sh" "${CI_CACHE_DIR}"
         else
             brew install libomp
         fi
@@ -37,8 +39,7 @@ if [[ $OS_NAME == "macos" ]]; then
     fi
     if [[ $TASK == "swig" ]]; then
         if [[ "${ARCH}" == "x86_64" ]]; then
-            # Homebrew no longer has swig bottles for Intel macOS, so build a pinned version from source instead.
-            "$(dirname "$0")/install-swig-macos.sh"
+            "$(dirname "$0")/install-swig-macos.sh" "${CI_CACHE_DIR}"
         else
             brew install swig
         fi

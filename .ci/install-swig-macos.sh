@@ -2,10 +2,6 @@
 
 # Build a pinned version of SWIG from source and put it on PATH.
 #
-# Homebrew no longer publishes bottles for Intel macOS, so 'brew install swig' there
-# compiles SWIG (and possibly its dependencies) from source anyway, at whatever version
-# is newest. This builds a pinned version without optional dependencies instead.
-#
 # The build is installed into SWIG_CACHE_DIR, which CI restores with actions/cache.
 # That cache is keyed on a hash of this file, so changing the version below
 # automatically invalidates it.
@@ -15,16 +11,18 @@
 #
 # [usage]
 #
-#     .ci/install-swig-macos.sh
+#     .ci/install-swig-macos.sh <CACHE_DIR>
 #
 
 set -e -E -u -o pipefail
 
+CI_CACHE_DIR="${1}"
+
+# ref: https://sourceforge.net/projects/swig/files/swig/
 SWIG_VERSION="4.5.1"
 SWIG_SHA256="7fec50b27deddab5455a9633780b6341eddfb96215a7619e93a76eb27178f653"
-SWIG_CACHE_DIR="${SWIG_CACHE_DIR:-${HOME}/.cache/lightgbm-ci/swig}"
 
-install_dir="${SWIG_CACHE_DIR}/${SWIG_VERSION}"
+install_dir="${CI_CACHE_DIR}/${SWIG_VERSION}"
 
 if [[ -x "${install_dir}/bin/swig" ]]; then
     echo "using cached SWIG build in '${install_dir}'"

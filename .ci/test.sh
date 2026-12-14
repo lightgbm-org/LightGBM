@@ -148,6 +148,19 @@ PYTEST_ARGS=(
 )
 SITE_PACKAGES=$(python -c "import sysconfig; print(sysconfig.get_paths()['platlib'])")
 
+# Support for Macs w/ Intel chips is gradually ending across repackagers and CI services
+# (ref: https://github.com/lightgbm-org/LightGBM/issues/7412).
+#
+# Dask tests here take a long time (ref: https://github.com/lightgbm-org/LightGBM/issues/7295).
+#
+# Skipping those tests, to reduce the maintenance burden for that platform. Intel-mac-specific
+# Dask issues in this project are possible, but they'd be surprising.
+if [[ $OS_NAME == "macos" ]] && [[ $ARCH == "x86_64" ]]; then
+    PYTEST_ARGS+=(
+        --ignore=./tests/python_package_test/test_dask.py
+    )
+fi
+
 if [[ $TASK == "sdist" ]]; then
     sh ./build-python.sh sdist || exit 1
     sh .ci/check-python-dists.sh ./dist || exit 1
