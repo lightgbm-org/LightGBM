@@ -2,6 +2,10 @@ name: Python-package
 
 on:
   workflow_call:
+    secrets:
+      ANACONDA_API_TOKEN_LIGHTGBM_PACKAGES:
+        description: 'Token for uploading nightly packages to anaconda.org (only used on pushes to main)'
+        required: false
 
 # default to 0 permissions
 # (job-level overrides add the minimal permissions needed)
@@ -81,7 +85,8 @@ jobs:
     name: ${{ matrix.task }} ${{ matrix.method }} (${{ matrix.os-display-name || matrix.os }}, ${{ matrix.compiler }}, Python ${{ matrix.python_version }})
     runs-on: ${{ matrix.os }}
     container: ${{ matrix.container }}
-    timeout-minutes: 60
+    # TODO: revert to 60 mins as part of https://github.com/lightgbm-org/LightGBM/issues/7575
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
