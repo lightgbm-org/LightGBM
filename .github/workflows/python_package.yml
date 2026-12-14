@@ -225,7 +225,6 @@ jobs:
             compiler: gcc
             method: wheel
             python_version: '3.12'
-            pixi-env: 'py311'
             in-ubuntu-base-container: 'false'
             setup-conda: 'false'
             produces-artifacts: 'true'
@@ -236,7 +235,6 @@ jobs:
             task: sdist
             compiler: gcc
             python_version: '3.12'
-            pixi-env: 'py311'
             in-ubuntu-base-container: 'false'
             setup-conda: 'false'
             produces-artifacts: 'true'
@@ -327,6 +325,7 @@ jobs:
         env:
           # directory restored / saved by 'actions/cache' steps
           CI_CACHE_DIR: ${{ runner.temp }}/ci-cache
+          CI_PIXI_ENV: ${{ matrix.pixi-env }}
         run: |
           export COMPILER="${{ matrix.compiler }}"
           export IN_UBUNTU_BASE_CONTAINER="${{ matrix.in-ubuntu-base-container }}"

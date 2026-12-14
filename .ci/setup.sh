@@ -191,7 +191,7 @@ else  # Linux
     fi
 fi
 
-if [[ "${TASK}" != "cpp-tests" ]] && [[ "${TASK}" != "r-package" ]] && [[ "${TASK}" != "swig" ]]; then
+if [[ "${TASK}" != "cpp-tests" ]] && [[ "${TASK}" != "r-package" ]] && [[ "${TASK}" != "swig" ]] && [[ -z "${CI_PIXI_ENV:-}" ]]; then
     if [[ $SETUP_CONDA != "false" ]]; then
         curl \
             -sL \

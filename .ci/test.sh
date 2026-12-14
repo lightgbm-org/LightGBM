@@ -113,17 +113,11 @@ if [[ $TASK == "if-else" ]]; then
 fi
 
 PYTHON_ENV_MANAGER="conda"
-if [[ "${PYTHON_VERSION}" == "3.11" ]]; then
+if [[ -n "${CI_PIXI_ENV:-}" ]]; then
     PYTHON_ENV_MANAGER="pixi"
-    CI_PIXI_ENV="py311"
 fi
 
-if [[ $OS_NAME == "macos" ]] && [[ $ARCH == "x86_64" ]]; then
-    PYTHON_ENV_MANAGER="pixi"
-    CI_PIXI_ENV="py${PYTHON_VERSION//.}-macos-intel"
-fi
-
-# 'pixi' is used for end-of-life Python versions
+# 'pixi' is used for environments with locked dependencies (e.g. end-of-life Python)
 if [[ "${PYTHON_ENV_MANAGER}" == "pixi" ]]; then
     eval "$(pixi shell-hook --locked -e "${CI_PIXI_ENV}")"
 else
