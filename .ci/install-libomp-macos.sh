@@ -2,13 +2,16 @@
 
 # Install a pre-built libomp from the R project into /usr/local.
 #
-# The tarball is kept in CI_CACHE_DIR, which CI restores with actions/cache.
-# That cache is keyed on a hash of this file, so changing the version below
-# automatically invalidates it.
+# In CI, actions/cache populates CACHE_DIR. The cache is keyed on a hash of this file,
+# so changing the version below automatically invalidates it.
 #
 # [usage]
 #
 #     .ci/install-libomp-macos.sh <CACHE_DIR>
+#
+# e.g.
+#
+#     .ci/install-libomp-macos.sh "${RUNNER_TEMP}/ci-cache/libomp"
 #
 
 set -e -E -u -o pipefail
@@ -38,7 +41,10 @@ else
 fi
 
 # always verify, even for cached copies
-if ! echo "${LIBOMP_SHA256} ${tarball}" | shasum -a 256 -c -; then
+#
+# NOTE: this looks like a typo, but 'shasum -c' really requires exactly 2 spaces
+#       between the checksum and the file path
+if ! echo "${LIBOMP_SHA256}  ${tarball}" | shasum -a 256 -c -; then
     rm -f "${tarball}"
     echo "checksum verification failed for '${tarball_name}'"
     exit 1

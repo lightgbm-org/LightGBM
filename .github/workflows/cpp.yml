@@ -110,11 +110,15 @@ jobs:
         if: matrix.os == 'macos-15-intel'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
-          path: ~/.cache/lightgbm-ci/libomp
+          path: ${{ runner.temp }}/ci-cache/libomp
+          # downloads universal (x86_64 + arm64) builds, so no need to have separate cache entries by arch
           key: libomp-${{ hashFiles('.ci/install-libomp-macos.sh') }}
       - name: Setup and run tests on Linux and macOS
         if: startsWith(matrix.os, 'macos') || startsWith(matrix.os, 'ubuntu')
         shell: bash
+        env:
+          # directory restored / saved by 'actions/cache' steps
+          CI_CACHE_DIR: ${{ runner.temp }}/ci-cache
         run: |
           export COMPILER="${{ matrix.compiler }}"
           export CONDA="${HOME}/miniforge"

@@ -14,8 +14,6 @@ env:
   BUILD_ARTIFACTSTAGINGDIRECTORY: '${{ github.workspace }}/artifacts'
   # where repo sources are cloned to
   BUILD_SOURCESDIRECTORY: '${{ github.workspace }}'
-  # directory used for 'actions/cache'
-  CI_CACHE_DIR: '~/.cache/lightgbm-ci'
   CMAKE_BUILD_PARALLEL_LEVEL: 4
   # avoid interactive prompts in Debian-based distributions
   DEBIAN_FRONTEND: noninteractive
@@ -189,7 +187,8 @@ jobs:
             method: wheel
             produces-artifacts: 'true'
             artifact-name: 'macosx-amd64-wheel'
-            python_version: '3.12'
+            python_version: '3.14'
+            pixi-env: 'py314-macos-intel'
           - os: macos-15
             task: bdist
             compiler: clang
@@ -202,7 +201,8 @@ jobs:
             compiler: clang
             produces-artifacts: 'true'
             artifact-name: 'macosx-amd64-liblightgbm'
-            python_version: '3.12'
+            python_version: '3.14'
+            pixi-env: 'py314-macos-intel'
           - os: ubuntu-latest
             container: *manylinux_amd64_image
             os-display-name: *manylinux_amd64_display_name
@@ -303,7 +303,7 @@ jobs:
         if: matrix.os == 'macos-15-intel'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
-          path: ${{ env.CI_CACHE_DIR }}/libomp
+          path: ${{ runner.temp }}/ci-cache/libomp
           # downloads universal (x86_64 + arm64) builds, so no need to have separate cache entries by arch
           key: libomp-${{ hashFiles('.ci/install-libomp-macos.sh') }}
       - name: Set up Python on Windows
@@ -319,6 +319,9 @@ jobs:
       - name: Setup and run tests on Linux and macOS
         if: startsWith(matrix.os, 'macos') || startsWith(matrix.os, 'ubuntu') || endsWith(matrix.os, 'gpu-amd64')
         shell: bash
+        env:
+          # directory restored / saved by 'actions/cache' steps
+          CI_CACHE_DIR: ${{ runner.temp }}/ci-cache
         run: |
           export COMPILER="${{ matrix.compiler }}"
           export IN_UBUNTU_BASE_CONTAINER="${{ matrix.in-ubuntu-base-container }}"

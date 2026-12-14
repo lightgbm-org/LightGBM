@@ -26,8 +26,11 @@ if [[ $OS_NAME == "macos" ]]; then
         #
         # To avoid building 'libomp' from source (which 'brew install libomp' would), use the
         # pre-built OpenMP built for macOS support by the R Project's macOS maintainer(s).
-        if [[ "${ARCH}" == "x86_64" ]] && [[ "${TASK}" != "r-package" ]]; then
-            "$(dirname "$0")/install-libomp-macos.sh" "${CI_CACHE_DIR}"
+        if [[ "${ARCH}" == "x86_64" ]]; then
+            # R-package jobs get OpenMP from their 'pixi' environment instead
+            if [[ "${TASK}" != "r-package" ]]; then
+                "$(dirname "$0")/install-libomp-macos.sh" "${CI_CACHE_DIR}/libomp"
+            fi
         else
             brew install libomp
         fi
@@ -39,7 +42,7 @@ if [[ $OS_NAME == "macos" ]]; then
     fi
     if [[ $TASK == "swig" ]]; then
         if [[ "${ARCH}" == "x86_64" ]]; then
-            "$(dirname "$0")/install-swig-macos.sh" "${CI_CACHE_DIR}"
+            "$(dirname "$0")/install-swig-macos.sh" "${CI_CACHE_DIR}/swig"
         else
             brew install swig
         fi

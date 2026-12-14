@@ -2,9 +2,8 @@
 
 # Build a pinned version of SWIG from source and put it on PATH.
 #
-# The build is installed into SWIG_CACHE_DIR, which CI restores with actions/cache.
-# That cache is keyed on a hash of this file, so changing the version below
-# automatically invalidates it.
+# In CI, actions/cache populates CACHE_DIR. The cache is keyed on a hash of this file,
+# so changing the version below automatically invalidates it.
 #
 # NOTE: SWIG hard-codes the location of its library files ('swig -swiglib') at build time,
 #       so the cached build only works if it's restored to the same absolute path.

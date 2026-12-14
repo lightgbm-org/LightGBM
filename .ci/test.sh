@@ -118,6 +118,11 @@ if [[ "${PYTHON_VERSION}" == "3.11" ]]; then
     CI_PIXI_ENV="py311"
 fi
 
+if [[ $OS_NAME == "macos" ]] && [[ $ARCH == "x86_64" ]]; then
+    PYTHON_ENV_MANAGER="pixi"
+    CI_PIXI_ENV="py${PYTHON_VERSION//.}-macos-intel"
+fi
+
 # 'pixi' is used for end-of-life Python versions
 if [[ "${PYTHON_ENV_MANAGER}" == "pixi" ]]; then
     eval "$(pixi shell-hook --locked -e "${CI_PIXI_ENV}")"
