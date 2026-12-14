@@ -134,7 +134,10 @@ def test_dataset_construct_fields_fuzzy():
     init_scores = generate_random_pandas_series(num_datapoints=1000, seed=44, generate_nulls=False)
     groups = np.array([300, 400, 50, 250], dtype=np.int32)
     # positions in learning to rank are not supported in the CUDA version yet
-    positions = None if BuildInfo.has_cuda else np.random.default_rng(45).integers(0, 10, size=1000, dtype=np.int32)
+    if BuildInfo.has_cuda:
+        positions = None
+    else:
+        positions = np.random.default_rng(45).integers(0, 10, size=1000, dtype=np.int32)
 
     pandas_dataset = lgb.Dataset(
         df,

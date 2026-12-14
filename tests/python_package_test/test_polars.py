@@ -155,8 +155,10 @@ def test_dataset_construct_fields_fuzzy():
     # positions in learning to rank are not supported in the CUDA version yet
     if BuildInfo.has_cuda:
         polars_positions = None
+        numpy_positions = None
     else:
         polars_positions = pl.Series("position", np.random.default_rng(45).integers(0, 10, size=1000), dtype=pl.Int32)
+        numpy_positions = polars_positions.to_numpy()
 
     polars_dataset = lgb.Dataset(
         polars_frame,
@@ -174,7 +176,7 @@ def test_dataset_construct_fields_fuzzy():
         weight=polars_weights.to_numpy(),
         group=polars_groups.to_numpy(),
         init_score=polars_init_scores.to_numpy(),
-        position=None if polars_positions is None else polars_positions.to_numpy(),
+        position=numpy_positions,
     )
     pandas_dataset.construct()
 
