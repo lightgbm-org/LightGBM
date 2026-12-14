@@ -18,10 +18,8 @@ LGB_VERSION_NO_RC=$(echo "${LGB_VERSION}" | sed 's/rc/-/g')
 update_file() {
     TARGET_FILE=$1
     SED_EXPRESSION=$2
-    TMP_FILE=$(mktemp)
-    sed "${SED_EXPRESSION}" "${TARGET_FILE}" > "${TMP_FILE}"
-    cat "${TMP_FILE}" > "${TARGET_FILE}"
-    rm "${TMP_FILE}"
+    sed -i.bak "${SED_EXPRESSION}" "${TARGET_FILE}"
+    rm "${TARGET_FILE}.bak"
 }
 
 update_file \
