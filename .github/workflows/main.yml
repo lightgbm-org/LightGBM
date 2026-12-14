@@ -1,0 +1,54 @@
+name: main
+
+on:
+  push:
+    branches:
+      - main
+
+concurrency:
+  group: main-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+# default to 0 permissions
+# (job-level overrides add the minimal permissions needed)
+permissions:
+  contents: none
+
+jobs:
+  build:
+    uses: ./.github/workflows/build.yml
+    permissions:
+      contents: write
+  docker:
+    uses: ./.github/workflows/docker.yml
+    permissions:
+      contents: read
+      statuses: read
+  static-analysis:
+    uses: ./.github/workflows/static_analysis.yml
+    permissions:
+      contents: read
+  swig:
+    uses: ./.github/workflows/swig.yml
+    permissions:
+      contents: write
+      id-token: write
+  test-cpp:
+    uses: ./.github/workflows/cpp.yml
+    permissions:
+      contents: write
+  test-python:
+    uses: ./.github/workflows/python_package.yml
+    permissions:
+      contents: read
+      id-token: write
+    # 'ANACONDA_API_TOKEN_LIGHTGBM_PACKAGES' only exists in the 'nightly-python-uploads' environment.
+    # It has to be passed by that exact name.
+    # yamllint disable-line rule:line-length
+    # ref: https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows#using-inputs-and-secrets-in-a-reusable-workflow
+    secrets:
+      ANACONDA_API_TOKEN_LIGHTGBM_PACKAGES: ${{ secrets.ANACONDA_API_TOKEN_LIGHTGBM_PACKAGES }}
+  test-r:
+    uses: ./.github/workflows/r_package.yml
+    permissions:
+      contents: write

@@ -58,9 +58,12 @@ See `this SynapseML example`_ for additional information on using LightGBM on Sp
 Dask
 ^^^^
 
+LightGBM's Python-package supports distributed learning via `Dask`_. This integration is maintained by LightGBM's maintainers.
+
 .. versionadded:: 3.2.0
 
-LightGBM's Python-package supports distributed learning via `Dask`_. This integration is maintained by LightGBM's maintainers.
+.. versionadded:: 4.7.0
+    macOS support
 
 .. warning::
 
@@ -512,7 +515,7 @@ See `the mars documentation`_ for usage examples.
 
 .. _Dask: https://docs.dask.org/en/latest/
 
-.. _SynapseML: https://aka.ms/spark
+.. _SynapseML: https://microsoft.github.io/SynapseML/
 
 .. _this SynapseML example: https://github.com/microsoft/SynapseML/tree/master/docs/Explore%20Algorithms/LightGBM
 
