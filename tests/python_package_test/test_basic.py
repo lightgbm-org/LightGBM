@@ -1203,7 +1203,9 @@ def test_max_depth_is_enforced():
     # The model should be deterministic based on the config above, so hard-code an exact value here.
     # This condition failing might point to a breaking change.
     observed_max_depth = max(max(d) for d in depths.values())
-    assert observed_max_depth == 11, f"Unconstrained model did not have expected max depth (expected 11, got {observed_max_depth})"
+    assert observed_max_depth == 11, (
+        f"Unconstrained model did not have expected max depth (expected 11, got {observed_max_depth})"
+    )
 
     # set a lower value of max_depth
     constrained_bst = lgb.train(
