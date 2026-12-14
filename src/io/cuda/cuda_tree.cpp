@@ -94,11 +94,15 @@ int CUDATree::Split(const int leaf_index,
   LaunchSplitKernel(leaf_index, real_feature_index, real_threshold, missing_type, cuda_split_info);
   RecordBranchFeatures(leaf_index, num_leaves_, real_feature_index);
 
-  ++host_leaf_depth_[leaf_index];
-  host_leaf_depth_[num_leaves_] = host_leaf_depth_[leaf_index];
+  UpdateHostLeafDepth(leaf_index);
 
   ++num_leaves_;
   return num_leaves_ - 1;
+}
+
+void CUDATree::UpdateHostLeafDepth(const int leaf_index) {
+  ++host_leaf_depth_[leaf_index];
+  host_leaf_depth_[num_leaves_] = host_leaf_depth_[leaf_index];
 }
 
 int CUDATree::SplitCategorical(const int leaf_index,
@@ -114,6 +118,7 @@ int CUDATree::SplitCategorical(const int leaf_index,
     cuda_bitset_len, cuda_bitset_inner_len);
   cuda_bitset_.PushBack(cuda_bitset, cuda_bitset_len);
   cuda_bitset_inner_.PushBack(cuda_bitset_inner, cuda_bitset_inner_len);
+  UpdateHostLeafDepth(leaf_index);
   ++num_leaves_;
   ++num_cat_;
   RecordBranchFeatures(leaf_index, num_leaves_, real_feature_index);

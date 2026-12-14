@@ -101,7 +101,8 @@ class CUDATree : public Tree {
   const double* cuda_leaf_value() const { return cuda_leaf_value_.RawData(); }
 
   int host_leaf_depth(int leaf_index) {
-    if (leaf_index >= 0 && leaf_index < num_leaves_) {
+    if (leaf_index >= 0 && leaf_index < num_leaves_ &&
+        static_cast<size_t>(leaf_index) < host_leaf_depth_.size()) {
       return host_leaf_depth_[leaf_index];
     } else {
       return -1;
@@ -171,6 +172,8 @@ class CUDATree : public Tree {
   CUDAVector<uint32_t> cuda_bitset_inner_;
   CUDAVector<int> cuda_cat_boundaries_;
   CUDAVector<int> cuda_cat_boundaries_inner_;
+
+  void UpdateHostLeafDepth(const int leaf_index);
 
   std::vector<int> host_leaf_depth_;
 
