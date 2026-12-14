@@ -185,14 +185,21 @@ while [ $# -gt 0 ]; do
   shift
 done
 
-python -m pip install --prefer-binary 'build>=0.10.0'
+# ref: https://cmake.org/cmake/help/latest/variable/CMAKE_CUDA_ARCHITECTURES.html
+if [ -n "${CUDAARCHS:-}" ]; then
+    BUILD_ARGS="${BUILD_ARGS} --config-setting=cmake.define.CMAKE_CUDA_ARCHITECTURES=${CUDAARCHS}"
+fi
+
+if ! python -m build --version >/dev/null; then
+    echo "'build' is required to build 'lightgbm'. Install it with 'pip install build' or similar."
+    exit 1
+fi
 
 # create a new directory that just contains the files needed
 # to build the Python-package
 create_isolated_source_dir() {
     rm -rf \
         ./lightgbm-python \
-        ./lightgbm \
         ./python-package/build \
         ./python-package/build_cpp \
         ./python-package/compile \
@@ -288,6 +295,36 @@ create_isolated_source_dir() {
         -R \
         external_libs/compute/include \
         ./lightgbm-python/external_libs/compute/include/
+
+    #############
+    # nanoarrow #
+    #############
+    mkdir -p ./lightgbm-python/external_libs/nanoarrow
+    cp \
+        external_libs/nanoarrow/CMakeLists.txt \
+        external_libs/nanoarrow/LICENSE.txt \
+        external_libs/nanoarrow/NOTICE.txt \
+        ./lightgbm-python/external_libs/nanoarrow/
+    cp -R \
+        external_libs/nanoarrow/cmake \
+        ./lightgbm-python/external_libs/nanoarrow/cmake/
+    mkdir -p ./lightgbm-python/external_libs/nanoarrow/src/nanoarrow
+    cp \
+        external_libs/nanoarrow/src/nanoarrow/nanoarrow.h \
+        external_libs/nanoarrow/src/nanoarrow/nanoarrow.hpp \
+        external_libs/nanoarrow/src/nanoarrow/nanoarrow_config.h.in \
+        ./lightgbm-python/external_libs/nanoarrow/src/nanoarrow/
+    mkdir -p ./lightgbm-python/external_libs/nanoarrow/src/nanoarrow/common
+    cp -R \
+        external_libs/nanoarrow/src/nanoarrow/common/*.h \
+        ./lightgbm-python/external_libs/nanoarrow/src/nanoarrow/common
+    cp -R \
+        external_libs/nanoarrow/src/nanoarrow/common/*.c \
+        ./lightgbm-python/external_libs/nanoarrow/src/nanoarrow/common
+    mkdir -p ./lightgbm-python/external_libs/nanoarrow/src/nanoarrow/hpp
+    cp -R \
+        external_libs/nanoarrow/src/nanoarrow/hpp/*.hpp \
+        ./lightgbm-python/external_libs/nanoarrow/src/nanoarrow/hpp
 }
 
 create_isolated_source_dir
@@ -299,7 +336,6 @@ if test "${INSTALL}" = true; then
     if test "${PRECOMPILE}" = true; then
         BUILD_SDIST=false
         BUILD_WHEEL=true
-        BUILD_ARGS=""
         rm -rf \
             ./cmake \
             ./CMakeLists.txt \
