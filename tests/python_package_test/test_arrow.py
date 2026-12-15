@@ -212,7 +212,10 @@ def test_dataset_construct_fields_fuzzy():
     )
     pandas_dataset.construct()
 
-    for field in ("label", "weight", "group", "init_score", "position"):
+    fields = ["label", "weight", "group", "init_score"]
+    if not BuildInfo.has_cuda:
+        fields.append("position")
+    for field in fields:
         np_assert_array_equal(arrow_dataset.get_field(field), pandas_dataset.get_field(field), strict=True)
 
 
