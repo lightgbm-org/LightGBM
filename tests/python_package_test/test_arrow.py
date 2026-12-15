@@ -190,7 +190,7 @@ def test_dataset_construct_fields_fuzzy():
         numpy_positions = None
     else:
         arrow_positions = pa.chunked_array([np.random.default_rng(45).integers(0, 10, size=1000)], type=pa.int32())
-        numpy_positions = None
+        numpy_positions = arrow_positions.to_numpy()
 
     arrow_dataset = lgb.Dataset(
         arrow_table,
