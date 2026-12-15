@@ -342,9 +342,9 @@ class _EarlyStoppingCallback:
 
         # validation sets are guaranteed to not be identical to the training data in cv()
         if isinstance(env.model, Booster):
-            only_train_set = len(env.evaluation_result_list) == 1 and self._is_train_set(
-                dataset_name=first_dataset_name,
-                env=env,
+            only_train_set = all(
+                self._is_train_set(dataset_name=res.dataset_name, env=env)
+                for res in env.evaluation_result_list
             )
             if only_train_set:
                 self.enabled = False
