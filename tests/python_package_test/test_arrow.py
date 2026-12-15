@@ -184,7 +184,13 @@ def test_dataset_construct_fields_fuzzy():
     arrow_weights = generate_random_arrow_array(num_datapoints=1000, seed=42, generate_nulls=False)
     arrow_init_scores = generate_random_arrow_array(num_datapoints=1000, seed=44, generate_nulls=False)
     arrow_groups = pa.chunked_array([[300, 400, 50], [250]], type=pa.int32())
-    arrow_positions = pa.chunked_array([np.random.default_rng(45).integers(0, 10, size=1000)], type=pa.int32())
+    # positions in learning to rank are not supported in the CUDA version yet
+    if BuildInfo.has_cuda:
+        arrow_positions = None
+        numpy_positions = None
+    else:
+        arrow_positions = pa.chunked_array([np.random.default_rng(45).integers(0, 10, size=1000)], type=pa.int32())
+        numpy_positions = None
 
     arrow_dataset = lgb.Dataset(
         arrow_table,
@@ -202,7 +208,7 @@ def test_dataset_construct_fields_fuzzy():
         weight=arrow_weights.to_numpy(),
         group=arrow_groups.to_numpy(),
         init_score=arrow_init_scores.to_numpy(),
-        position=arrow_positions.to_numpy(),
+        position=numpy_positions,
     )
     pandas_dataset.construct()
 
