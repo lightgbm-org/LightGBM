@@ -1151,6 +1151,87 @@ def test_construct_raises_informative_error_on_duplicate_feature_names(rng, feat
         lgb.Dataset(X, feature_name=feature_name).construct()
 
 
+def _split_depths_by_feature(model_dict):
+    """Collect the depth (root = 1) of every split node in a ``dump_model()`` dict, keyed by feature name."""
+    feature_names = model_dict["feature_names"]
+    depths = {}
+    for tree_info in model_dict["tree_info"]:
+        stack = [(tree_info["tree_structure"], 1)]
+        while stack:
+            node, depth = stack.pop()
+            if "split_feature" not in node:
+                continue  # leaf
+            depths.setdefault(feature_names[node["split_feature"]], []).append(depth)
+            stack.append((node["left_child"], depth + 1))
+            stack.append((node["right_child"], depth + 1))
+    return depths
+
+
+def test_max_depth_is_enforced():
+    num_boost_round = 5
+    params = {
+        "objective": "binary",
+        "min_data": 10,
+        "min_data_per_group": 5,
+        "cat_smooth": 1,
+        "verbose": -1,
+        "num_threads": 1,
+        "gpu_use_dp": True,
+        "deterministic": True,
+        "seed": 2,
+    }
+    X, y = make_blobs(n_samples=1_000, n_features=2, centers=2, random_state=2)
+
+    # ensure categorical splits are tested too
+    quantile_edges = np.quantile(X[:, 1], np.linspace(0, 1, 101)[1:-1])
+    X[:, 1] = np.digitize(X[:, 1], quantile_edges)
+
+    bst = lgb.train(
+        params=params,
+        train_set=lgb.Dataset(
+            X,
+            label=y,
+            categorical_feature=[1],
+            params=params,
+        ),
+        num_boost_round=num_boost_round,
+    )
+    depths = _split_depths_by_feature(bst.dump_model())
+    assert set(depths) == {"Column_0", "Column_1"}, (
+        "Both the numerical and the categorical feature should be used for splits"
+    )
+
+    # The model should be deterministic based on the config above, so hard-code an exact value here.
+    # This condition failing might point to a breaking change.
+    observed_max_depth = max(max(d) for d in depths.values())
+    if BuildInfo.has_cuda:
+        expected_max_depth = 11
+    else:
+        expected_max_depth = 10
+    assert observed_max_depth == expected_max_depth, (
+        f"Unconstrained model did not have expected max depth (expected {expected_max_depth}, got {observed_max_depth})"
+    )
+
+    # set a lower value of max_depth
+    constrained_bst = lgb.train(
+        params={**params, "max_depth": 3},
+        train_set=lgb.Dataset(
+            X,
+            label=y,
+            categorical_feature=[1],
+            params=params,
+        ),
+        num_boost_round=num_boost_round,
+    )
+    constrained_depths = _split_depths_by_feature(constrained_bst.dump_model())
+
+    # collect max depth per feature, ensure they are all constrained by max_depth
+    max_split_depth_by_feature = {feature: max(d) for feature, d in constrained_depths.items()}
+    assert all(d <= 3 and d > 1 for d in max_split_depth_by_feature.values()), (
+        f"Trained model contains splits deeper than max_depth = 3 (by feature: {max_split_depth_by_feature})"
+    )
+
+
 # NOTE: this intentionally contains values where num_leaves <, ==, and > (max_depth^2)
 @pytest.mark.parametrize(("max_depth", "num_leaves"), [(-1, 3), (-1, 50), (5, 3), (5, 31), (5, 32), (8, 3), (8, 31)])
 def test_max_depth_warning_is_not_raised_if_num_leaves_is_also_provided(capsys, num_leaves, max_depth):
