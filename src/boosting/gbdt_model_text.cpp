@@ -584,6 +584,13 @@ bool GBDT::LoadModelFromString(const char* buffer, size_t len) {
     }
     OMP_THROW_EX();
   }
+
+  if (models_.size() % num_tree_per_iteration_ != 0) {
+    Log::Fatal("malformed model file: number of trees (%d) not evenly divisible by num_tree_per_iteration (%d)",
+    models_.size(),
+    num_tree_per_iteration_);
+  }
+
   num_iteration_for_pred_ = static_cast<int>(models_.size()) / num_tree_per_iteration_;
   num_init_iteration_ = num_iteration_for_pred_;
   iter_ = 0;
