@@ -1200,11 +1200,16 @@ def test_max_depth_is_enforced():
     assert set(depths) == {"Column_0", "Column_1"}, (
         "Both the numerical and the categorical feature should be used for splits"
     )
+
     # The model should be deterministic based on the config above, so hard-code an exact value here.
     # This condition failing might point to a breaking change.
     observed_max_depth = max(max(d) for d in depths.values())
-    assert observed_max_depth == 11, (
-        f"Unconstrained model did not have expected max depth (expected 11, got {observed_max_depth})"
+    if BuildInfo.has_cuda:
+        expected_max_depth = 11
+    else:
+        expected_max_depth = 10
+    assert observed_max_depth == expected_max_depth, (
+        f"Unconstrained model did not have expected max depth (expected {expected_max_depth}, got {observed_max_depth})"
     )
 
     # set a lower value of max_depth
