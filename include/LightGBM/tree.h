@@ -171,9 +171,13 @@ class Tree {
     return !GetDecisionType(decision_type_[node_idx], kCategoricalMask);
   }
 
-  inline int left_child(int node_idx) const { return left_child_[node_idx]; }
+  inline int left_child(int node_idx) const {
+    return compact_children_.empty() ? left_child_[node_idx] : compact_children_[node_idx][0];
+  }
 
-  inline int right_child(int node_idx) const { return right_child_[node_idx]; }
+  inline int right_child(int node_idx) const {
+    return compact_children_.empty() ? right_child_[node_idx] : compact_children_[node_idx][1];
+  }
 
   inline uint32_t threshold_in_bin(int node_idx) const {
     return threshold_in_bin_[node_idx];
@@ -344,15 +348,15 @@ class Tree {
     if ((missing_type == MissingType::Zero && IsZero(fval))
         || (missing_type == MissingType::NaN && std::isnan(fval))) {
       if (GetDecisionType(decision_type_[node], kDefaultLeftMask)) {
-        return left_child_[node];
+        return left_child(node);
       } else {
-        return right_child_[node];
+        return right_child(node);
       }
     }
     if (fval <= threshold_[node]) {
-      return left_child_[node];
+      return left_child(node);
     } else {
-      return right_child_[node];
+      return right_child(node);
     }
   }
 
@@ -361,43 +365,43 @@ class Tree {
     if ((missing_type == MissingType::Zero && fval == default_bin)
         || (missing_type == MissingType::NaN && fval == max_bin)) {
       if (GetDecisionType(decision_type_[node], kDefaultLeftMask)) {
-        return left_child_[node];
+        return left_child(node);
       } else {
-        return right_child_[node];
+        return right_child(node);
       }
     }
     if (fval <= threshold_in_bin_[node]) {
-      return left_child_[node];
+      return left_child(node);
     } else {
-      return right_child_[node];
+      return right_child(node);
     }
   }
 
   inline int CategoricalDecision(double fval, int node) const {
     int int_fval;
     if (std::isnan(fval)) {
-      return right_child_[node];
+      return right_child(node);
     } else {
       int_fval = static_cast<int>(fval);
       if (int_fval < 0) {
-        return right_child_[node];
+        return right_child(node);
       }
     }
     int cat_idx = static_cast<int>(threshold_[node]);
     if (Common::FindInBitset(cat_threshold_.data() + cat_boundaries_[cat_idx],
                              cat_boundaries_[cat_idx + 1] - cat_boundaries_[cat_idx], int_fval)) {
-      return left_child_[node];
+      return left_child(node);
     }
-    return right_child_[node];
+    return right_child(node);
   }
 
   inline int CategoricalDecisionInner(uint32_t fval, int node) const {
     int cat_idx = static_cast<int>(threshold_in_bin_[node]);
     if (Common::FindInBitset(cat_threshold_inner_.data() + cat_boundaries_inner_[cat_idx],
                              cat_boundaries_inner_[cat_idx + 1] - cat_boundaries_inner_[cat_idx], fval)) {
-      return left_child_[node];
+      return left_child(node);
     }
-    return right_child_[node];
+    return right_child(node);
   }
 
   inline int Decision(double fval, int node) const {
@@ -477,6 +481,8 @@ class Tree {
   std::vector<int> left_child_;
   /*! \brief A non-leaf node's right child */
   std::vector<int> right_child_;
+  // Loaded CPU trees can store both links together instead of the two training arrays.
+  std::vector<std::array<int16_t, 2>> compact_children_;
   /*! \brief A non-leaf node's split feature */
   std::vector<int> split_feature_inner_;
   /*! \brief A non-leaf node's split feature, the original index */
@@ -680,8 +686,8 @@ inline void Tree::RecomputeLeafDepths(int node, int depth) {
   if (node < 0) {
     leaf_depth_[~node] = depth;
   } else {
-    RecomputeLeafDepths(left_child_[node], depth + 1);
-    RecomputeLeafDepths(right_child_[node], depth + 1);
+    RecomputeLeafDepths(left_child(node), depth + 1);
+    RecomputeLeafDepths(right_child(node), depth + 1);
   }
 }
 

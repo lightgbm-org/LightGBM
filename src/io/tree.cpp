@@ -359,10 +359,18 @@ std::string Tree::ToString() const {
     << ArrayToString<true>(threshold_, num_leaves_ - 1) << '\n';
   str_buf << "decision_type="
     << ArrayToString(Common::ArrayCast<int8_t, int>(decision_type_), num_leaves_ - 1) << '\n';
-  str_buf << "left_child="
-    << ArrayToString(left_child_, num_leaves_ - 1) << '\n';
-  str_buf << "right_child="
-    << ArrayToString(right_child_, num_leaves_ - 1) << '\n';
+  if (compact_children_.empty()) {
+    str_buf << "left_child=" << ArrayToString(left_child_, num_leaves_ - 1) << '\n';
+    str_buf << "right_child=" << ArrayToString(right_child_, num_leaves_ - 1) << '\n';
+  } else {
+    std::vector<int> links(compact_children_.size());
+    for (size_t side = 0; side < 2; ++side) {
+      for (size_t i = 0; i < links.size(); ++i) {
+        links[i] = compact_children_[i][side];
+      }
+      str_buf << (side == 0 ? "left_child=" : "right_child=") << ArrayToString(links, links.size()) << '\n';
+    }
+  }
   str_buf << "leaf_value="
     << ArrayToString<true>(leaf_value_, num_leaves_) << '\n';
   str_buf << "leaf_weight="
@@ -506,8 +514,8 @@ std::string Tree::NodeToJSON(int index) const {
     str_buf << "\"internal_value\":" << internal_value_[index] << "," << '\n';
     str_buf << "\"internal_weight\":" << internal_weight_[index] << "," << '\n';
     str_buf << "\"internal_count\":" << internal_count_[index] << "," << '\n';
-    str_buf << "\"left_child\":" << NodeToJSON(left_child_[index]) << "," << '\n';
-    str_buf << "\"right_child\":" << NodeToJSON(right_child_[index]) << '\n';
+    str_buf << "\"left_child\":" << NodeToJSON(left_child(index)) << "," << '\n';
+    str_buf << "\"right_child\":" << NodeToJSON(right_child(index)) << '\n';
     str_buf << "}";
   } else {
     // leaf
@@ -638,10 +646,10 @@ std::string Tree::NodeToIfElse(int index, bool predict_leaf_index) const {
       str_buf << CategoricalDecisionIfElse(index);
     }
     // left subtree
-    str_buf << NodeToIfElse(left_child_[index], predict_leaf_index);
+    str_buf << NodeToIfElse(left_child(index), predict_leaf_index);
     str_buf << " } else { ";
     // right subtree
-    str_buf << NodeToIfElse(right_child_[index], predict_leaf_index);
+    str_buf << NodeToIfElse(right_child(index), predict_leaf_index);
     str_buf << " }";
   } else {
     // leaf
@@ -670,10 +678,10 @@ std::string Tree::NodeToIfElseByMap(int index, bool predict_leaf_index) const {
       str_buf << CategoricalDecisionIfElse(index);
     }
     // left subtree
-    str_buf << NodeToIfElseByMap(left_child_[index], predict_leaf_index);
+    str_buf << NodeToIfElseByMap(left_child(index), predict_leaf_index);
     str_buf << " } else { ";
     // right subtree
-    str_buf << NodeToIfElseByMap(right_child_[index], predict_leaf_index);
+    str_buf << NodeToIfElseByMap(right_child(index), predict_leaf_index);
     str_buf << " }";
   } else {
     // leaf
@@ -766,6 +774,23 @@ Tree::Tree(const char* str, size_t* used_len) {
   } else {
     Log::Fatal("Tree model string format error, should contain right_child field");
   }
+
+  // CUDA conversion copies the wide arrays directly. CPU prediction only reads the links.
+  #ifndef USE_CUDA
+  // Leaf i is encoded as ~i, so the last leaf of a 32768-leaf tree fits exactly.
+  if (num_leaves_ > 1 && num_leaves_ <= INT16_MAX + 1) {
+    const auto fits = [](int link) { return link >= INT16_MIN && link <= INT16_MAX; };
+    if (std::all_of(left_child_.begin(), left_child_.end(), fits) &&
+        std::all_of(right_child_.begin(), right_child_.end(), fits)) {
+      compact_children_.resize(num_leaves_ - 1);
+      for (int i = 0; i < num_leaves_ - 1; ++i) {
+        compact_children_[i] = {static_cast<int16_t>(left_child_[i]), static_cast<int16_t>(right_child_[i])};
+      }
+      std::vector<int>().swap(left_child_);
+      std::vector<int>().swap(right_child_);
+    }
+  }
+  #endif  // USE_CUDA
 
   if (key_vals.count("split_feature")) {
     split_feature_ = CommonC::StringToArrayFast<int>(key_vals["split_feature"], num_leaves_ - 1);
@@ -1015,7 +1040,7 @@ void Tree::QuadratureTreeSHAPNode(const FeatureValues& feature_values, Phi& phi,
 
   h->fill(0.0);
   const int parent_count = data_count(node);
-  const int children[] = {left_child_[node], right_child_[node]};
+  const int children[] = {left_child(node), right_child(node)};
   for (const int child : children) {
     const double child_weight = BranchWeight(data_count(child), parent_count);
     const double p = (child == hot_child) ? p_old / child_weight : 0.0;

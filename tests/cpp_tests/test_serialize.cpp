@@ -10,6 +10,7 @@
 #include <LightGBM/utils/log.h>
 #include <LightGBM/c_api.h>
 #include <LightGBM/dataset.h>
+#include <LightGBM/tree.h>
 
 #include <iostream>
 #include <string>
@@ -18,6 +19,31 @@ using LightGBM::ByteBuffer;
 using LightGBM::Dataset;
 using LightGBM::Log;
 using LightGBM::TestUtils;
+
+TEST(Serialization, LoadedTreePreservesChildIndices) {
+  for (int leaves : {32768, 32769}) {
+    // Number a complete tree in heap order, then encode its leaves as ~leaf_index.
+    const int splits = leaves - 1;
+    const auto link = [splits](int i) { return i < splits ? i : ~(i - splits); };
+    std::string left, right, zeros;
+    for (int i = 0; i < splits; ++i) {
+      const char separator = i == splits - 1 ? '\n' : ' ';
+      left += std::to_string(link(2 * i + 1)) + separator;
+      right += std::to_string(link(2 * i + 2)) + separator;
+      zeros += std::string("0") + separator;
+    }
+    const std::string children = "left_child=" + left + "right_child=" + right;
+    const std::string model = "num_leaves=" + std::to_string(leaves) + "\nnum_cat=0\nsplit_feature=" + zeros +
+                              "threshold=" + zeros + children + "leaf_value=0 " + zeros + "\n";
+    size_t used = 0;
+    LightGBM::Tree tree(model.c_str(), &used);
+    EXPECT_EQ(~splits, tree.right_child(splits - 1));
+    EXPECT_NE(std::string::npos, tree.ToString().find(children));
+    // Both trees have the same rightmost path, but different leaf indices.
+    const double features[] = {1.0};
+    EXPECT_EQ(~link((1 << 16) - 2), tree.PredictLeafIndex(features));
+  }
+}
 
 TEST(Serialization, JustWorks) {
   // Load some test data
