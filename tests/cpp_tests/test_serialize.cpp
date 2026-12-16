@@ -45,6 +45,19 @@ TEST(Serialization, LoadedTreePreservesChildIndices) {
   }
 }
 
+TEST(Serialization, LoadedTreeConvertedToConstant) {
+  const char* model = "num_leaves=2\nnum_cat=0\nsplit_feature=0\nthreshold=0\n"
+                      "left_child=-1\nright_child=-2\nleaf_value=1 2\n\n";
+  size_t used = 0;
+  LightGBM::Tree tree(model, &used);
+  tree.AsConstantTree(3.0);
+  const auto serialized = tree.ToString();
+  EXPECT_NE(std::string::npos, serialized.find("\nleft_child=\nright_child=\n")) << serialized;
+  LightGBM::Tree reloaded(serialized.c_str(), &used);
+  const double features[] = {1.0};
+  EXPECT_EQ(3.0, reloaded.Predict(features));
+}
+
 TEST(Serialization, JustWorks) {
   // Load some test data
   DatasetHandle dataset_handle;

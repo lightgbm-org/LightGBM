@@ -363,7 +363,7 @@ std::string Tree::ToString() const {
     str_buf << "left_child=" << ArrayToString(left_child_, num_leaves_ - 1) << '\n';
     str_buf << "right_child=" << ArrayToString(right_child_, num_leaves_ - 1) << '\n';
   } else {
-    std::vector<int> links(compact_children_.size());
+    std::vector<int> links(num_leaves_ - 1);
     for (size_t side = 0; side < 2; ++side) {
       for (size_t i = 0; i < links.size(); ++i) {
         links[i] = compact_children_[i][side];
