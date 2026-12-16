@@ -16,28 +16,12 @@
 using LightGBM::Log;
 using LightGBM::TestUtils;
 
-namespace {
-
-// Log::Callback is a plain function pointer, so captured output lives in a static.
-std::string captured_log;
-
-void CaptureLog(const char* msg) {
-  captured_log += msg;
-}
-
-// Stores the current exception (must be called from inside a catch block).
-void CaptureCurrent(ThreadExceptionHelper* helper) {
-  helper->CaptureException();
-}
-
-}  // namespace
-
 TEST(ThreadExceptionHelper, ReThrowThrowsStoredException) {
   ThreadExceptionHelper helper;
   try {
     throw std::runtime_error("sparkly unicorn");
   } catch (...) {
-    CaptureCurrent(&helper);
+    helper.CaptureException();
   }
   TestUtils::ExpectThrowsWithMessage<std::runtime_error>([&] { helper.ReThrow(); }, "sparkly unicorn");
 }
@@ -45,7 +29,7 @@ TEST(ThreadExceptionHelper, ReThrowThrowsStoredException) {
 // When there's no active exception, calling ReThrow() (even many consecutive times) should be harmless.
 TEST(ThreadExceptionHelper, ReThrowWithNoExceptionIsNoOp) {
   ThreadExceptionHelper helper;
-  for (int i = 0; i < 3; i++){
+  for (int i = 0; i < 3; ++i) {
     EXPECT_NO_THROW(helper.ReThrow());
   }
 }
@@ -56,7 +40,7 @@ TEST(ThreadExceptionHelper, ReThrowClearsStoredException) {
   try {
     throw std::runtime_error("fuzzy bunny");
   } catch (...) {
-    CaptureCurrent(&helper);
+    helper.CaptureException();
   }
 
   // ReThrow() throws an exception.
@@ -69,8 +53,7 @@ TEST(ThreadExceptionHelper, ReThrowClearsStoredException) {
 // The destructor calls ReThrow(), which is expected to do nothing if the ThreadExceptionHelper's
 // stored exception has been cleared.
 //
-// This test confirms that the ReThrow() in the destructor doesn't actually do anything.
-// If it threw another exception, the test would fail.
+// If there were still an uncleared exception, it'd be raised during unwinding, resulting in a test failure.
 TEST(ThreadExceptionHelper, ExplicitReThrowDoesNotThrowAgainFromDestructor) {
   TestUtils::ExpectThrowsWithMessage<std::runtime_error>(
     [] {
@@ -78,7 +61,7 @@ TEST(ThreadExceptionHelper, ExplicitReThrowDoesNotThrowAgainFromDestructor) {
       try {
         throw std::runtime_error("boom");
       } catch (...) {
-        CaptureCurrent(&helper);
+        helper.CaptureException();
       }
       helper.ReThrow();
     },
@@ -94,7 +77,7 @@ TEST(ThreadExceptionHelper, DestructorRethrowsIfNeverRethrown) {
       try {
         throw std::runtime_error("boom");
       } catch (...) {
-        CaptureCurrent(&helper);
+        helper.CaptureException();
       }
     },
     "boom");
@@ -103,19 +86,19 @@ TEST(ThreadExceptionHelper, DestructorRethrowsIfNeverRethrown) {
 // Once ThreadExceptionHelper::CaptureException() captures an exception,
 // it shouldn't replace it with later exceptions that are thrown.
 //
-// The first exception is likely to be the most useful because it's closest to whatver
+// The first exception is likely to be the most useful because it's closest to whatever
 // caused the program to fail.
 TEST(ThreadExceptionHelper, OnlyFirstExceptionIsKept) {
   ThreadExceptionHelper helper;
   try {
     throw std::runtime_error("first");
   } catch (...) {
-    CaptureCurrent(&helper);
+    helper.CaptureException();
   }
   try {
     throw std::logic_error("second");
   } catch (...) {
-    CaptureCurrent(&helper);
+    helper.CaptureException();
   }
   try {
     helper.ReThrow();
@@ -131,8 +114,13 @@ TEST(ThreadExceptionHelper, OnlyFirstExceptionIsKept) {
 // OMP_LOOP_EX_END() should treat exceptions as data (e.g. not recognize format specifiers).
 TEST(OmpLoopExMacros, WarningLogsMessageWithFormatSpecifiersVerbatim) {
   const std::string message = "bad value '50%' for %s and %d and %n";
+
+  // Log::Callback is a plain function pointer, so a lambda passed to it can't capture variables.
+  // A function-local static can be used without being captured.
+  static std::string captured_log;
   captured_log.clear();
-  Log::ResetCallBack(CaptureLog);
+  Log::ResetCallBack([](const char* msg) { captured_log += msg; });
+
   // The log level is thread-local global state, and other tests (e.g. those passing 'verbosity=-1')
   // may have left it above Warning. Make sure the Warning is emitted.
   Log::ResetLogLevel(LightGBM::LogLevel::Warning);

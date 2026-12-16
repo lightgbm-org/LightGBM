@@ -59,8 +59,6 @@ class ThreadExceptionHelper {
   // This one is marked 'noexcept(false)' so that an exception left in storage but never rethrown
   // (e.g. a missing OMP_THROW_EX()) surfaces as a normal, catchable exception instead of std::terminate().
   //
-  // In some cases, this replaces LightGBM just aborting with an actual informative error pointing at what went wrong.
-  //
   // Note that if this destructor runs while another exception is already unwinding the stack,
   // throwing from it still calls std::terminate().
   ~ThreadExceptionHelper() noexcept(false) {
