@@ -9,6 +9,12 @@
 #include <LightGBM/c_api.h>
 #include <LightGBM/utils/random.h>
 
+#if defined(__GNUC__) || defined(__clang__)
+#include <cxxabi.h>
+#endif
+
+#include <cstdlib>
+#include <memory>
 #include <string>
 #include <thread>
 #include <utility>
@@ -18,6 +24,18 @@ using LightGBM::Log;
 using LightGBM::Random;
 
 namespace LightGBM {
+
+std::string TestUtils::TypeName(const std::type_info& type) {
+#if defined(__GNUC__) || defined(__clang__)
+  int status = 0;
+  std::unique_ptr<char, void (*)(void*)> demangled(
+    abi::__cxa_demangle(type.name(), nullptr, nullptr, &status), std::free);
+  if (status == 0 && demangled != nullptr) {
+    return demangled.get();
+  }
+#endif
+  return type.name();
+}
 
 /*!
 * Creates a Dataset from the internal repository examples.
