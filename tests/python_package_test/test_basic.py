@@ -129,6 +129,79 @@ def test_reset_parameter_on_loaded_model(tmp_path):
         np_assert_array_equal(loaded.predict(X), expected, strict=True)
 
 
+@pytest.mark.parametrize(
+    "fixture_name",
+    [
+        "model_filepath_binary_classification",
+        "model_filepath_multiclass_classification",
+        "model_filepath_regression",
+        "model_text_binary_classification",
+        "model_text_multiclass_classification",
+        "model_text_regression",
+    ],
+)
+def test_model_loading_minimally_works(fixture_name, request):
+    model = request.getfixturevalue(fixture_name)
+    if isinstance(model, Path):
+        bst = lgb.Booster(model_file=model)
+    else:
+        bst = lgb.Booster(model_str=model)
+    assert bst.num_trees() / bst.num_model_per_iteration() == 3
+
+
+def test_model_loading_raises_informative_error_on_non_exist_file():
+    with pytest.raises(lgb.basic.LightGBMError, match="Could not open does-not-exist.txt"):
+        lgb.Booster(model_file="does-not-exist.txt")
+
+# NOTE: Any edits that fully remove lines should also remove 'tree_sizes'.
+#       Otherwise, the expected error won't be raised.
+@pytest.mark.parametrize(
+    ("edit_function", "err_msg"),
+    [
+        pytest.param(
+            lambda model_str: model_str.replace("Tree=0", "Tree=-1"),
+            "Model format error, expect a tree here",
+            id="negative-tree-index",
+        ),
+        pytest.param(
+            lambda model_str: re.sub(
+                r"^num_leaves=.*\n", "", model_str, flags=re.MULTILINE
+            ),
+            "Tree model should contain num_leaves field",
+            id="missing-wrong_tree_sizes",
+        ),
+        pytest.param(
+            lambda model_str: re.sub(
+                r"^(num_leaves|tree_sizes)=.*\n", "", model_str, flags=re.MULTILINE
+            ),
+            "Tree model should contain num_leaves field",
+            id="missing-num_leaves",
+        ),
+        pytest.param(
+            lambda model_str: re.sub(r"^num_class.*\n", "", model_str, flags=re.MULTILINE),
+            "Model file doesn't specify the number of classes",
+            id="missing-num_class",
+        ),
+        pytest.param(
+            # also drop 'tree_sizes', which would be wrong after removing lines and would trigger
+            # a nondeterministic error from LightGBM's parallel tree parsing
+            lambda model_str: re.sub(
+                r"^(num_leaves|tree_sizes)=.*\n", "", model_str, flags=re.MULTILINE
+            ),
+            "Tree model should contain num_leaves field",
+            id="missing-num_leaves",
+        ),
+    ],
+)
+def test_model_loading_raises_informative_error_on_malformed_file(model_text_regression, tmp_path, edit_function, err_msg):
+    malformed_text = edit_function(model_text_regression)
+    assert malformed_text != model_text_regression, "edit did not change the model text"
+    model_file = tmp_path / "malformed-model.txt"
+    model_file.write_text(malformed_text)
+    with pytest.raises(lgb.basic.LightGBMError, match=err_msg):
+        lgb.Booster(model_file=model_file)
+
+
 def test_booster_rollback_one_iter(rng):
     """Test that Booster.rollback_one_iter() correctly rolls back one boosting iteration."""
     X = rng.uniform(size=(100, 5))
