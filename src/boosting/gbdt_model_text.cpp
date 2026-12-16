@@ -10,6 +10,7 @@
 #include <LightGBM/utils/common.h>
 
 #include <algorithm>
+#include <cstring>
 #include <string>
 #include <sstream>
 #include <unordered_map>
@@ -21,6 +22,11 @@
 namespace LightGBM {
 
 const char* kModelVersion = "v4";
+
+namespace {
+// marker line written after the last tree in a model file, and checked for when loading one
+constexpr char kEndOfTrees[] = "end of trees";
+}  // namespace
 
 std::string GBDT::DumpModel(int start_iteration, int num_iteration, int feature_importance_type) const {
   std::stringstream str_buf;
@@ -373,7 +379,7 @@ std::string GBDT::SaveModelToString(int start_iteration, int num_iteration, int 
     ss << tree_strs[i];
     tree_strs[i].clear();
   }
-  ss << "end of trees" << "\n";
+  ss << kEndOfTrees << "\n";
   std::vector<double> feature_importances = FeatureImportance(
       num_iteration, feature_importance_type);
   // store the importance first
@@ -530,6 +536,7 @@ bool GBDT::LoadModelFromString(const char* buffer, size_t len) {
     objective_function_ = loaded_objective_.get();
   }
 
+  // If 'tree_sizes' not found, read trees serially. Otherwise, in parallel.
   if (!key_vals.count("tree_sizes")) {
     while (p < end) {
       auto line_len = Common::GetLine(p);
@@ -551,9 +558,24 @@ bool GBDT::LoadModelFromString(const char* buffer, size_t len) {
     std::vector<size_t> tree_sizes = CommonC::StringToArray<size_t>(key_vals["tree_sizes"].c_str(), ' ');
     std::vector<size_t> tree_boundaries(tree_sizes.size() + 1, 0);
     int num_trees = static_cast<int>(tree_sizes.size());
+
+    // remaining bytes left to be processed (should only contain trees)
+    const size_t available_bytes = static_cast<size_t>(end - p);
+
+    // 
     for (int i = 0; i < num_trees; ++i) {
+      // check before adding, to avoid overflow and to avoid reading past the end of the model string
+      if (tree_sizes[i] > available_bytes - tree_boundaries[i]) {
+        Log::Fatal("Model format error: 'tree_sizes' describes more data than the model contains");
+      }
       tree_boundaries[i + 1] = tree_boundaries[i] + tree_sizes[i];
       models_.emplace_back(nullptr);
+    }
+    // the trees should be followed immediately by the end-of-trees marker
+    constexpr size_t kEndOfTreesLen = sizeof(kEndOfTrees) - 1;
+    if (available_bytes - tree_boundaries[num_trees] < kEndOfTreesLen ||
+        std::strncmp(p + tree_boundaries[num_trees], kEndOfTrees, kEndOfTreesLen) != 0) {
+      Log::Fatal("Model format error: 'tree_sizes' does not match the size of the trees in the model");
     }
     OMP_INIT_EX();
     #pragma omp parallel for num_threads(OMP_NUM_THREADS()) schedule(static)

@@ -159,16 +159,29 @@ def test_model_loading_raises_informative_error_on_non_exist_file():
     ("edit_function", "err_msg"),
     [
         pytest.param(
+            # 'Tree=-1' is 1 byte longer than 'Tree=0', so 'tree_sizes' is now wrong
             lambda model_str: model_str.replace("Tree=0", "Tree=-1"),
-            "Model format error, expect a tree here",
+            "'tree_sizes' does not match the size of the trees in the model",
             id="negative-tree-index",
+        ),
+        pytest.param(
+            # Same length as the original, so 'tree_sizes' stays correct and the per-tree check is reached.
+            # Uses the second tree, because the header parser stops at the first 'Tree=' line.
+            lambda model_str: model_str.replace("Tree=1", "tree=1"),
+            "Model format error, expect a tree here",
+            id="malformed-tree-header",
         ),
         pytest.param(
             lambda model_str: re.sub(
                 r"^num_leaves=.*\n", "", model_str, flags=re.MULTILINE
             ),
-            "Tree model should contain num_leaves field",
-            id="missing-wrong_tree_sizes",
+            "'tree_sizes' does not match the size of the trees in the model",
+            id="missing-num_leaves-stale-tree_sizes",
+        ),
+        pytest.param(
+            lambda model_str: re.sub(r"^tree_sizes=.*$", lambda m: m.group(0) + "0000", model_str, flags=re.MULTILINE),
+            "'tree_sizes' describes more data than the model contains",
+            id="tree_sizes-too-large",
         ),
         pytest.param(
             lambda model_str: re.sub(
@@ -181,15 +194,6 @@ def test_model_loading_raises_informative_error_on_non_exist_file():
             lambda model_str: re.sub(r"^num_class.*\n", "", model_str, flags=re.MULTILINE),
             "Model file doesn't specify the number of classes",
             id="missing-num_class",
-        ),
-        pytest.param(
-            # also drop 'tree_sizes', which would be wrong after removing lines and would trigger
-            # a nondeterministic error from LightGBM's parallel tree parsing
-            lambda model_str: re.sub(
-                r"^(num_leaves|tree_sizes)=.*\n", "", model_str, flags=re.MULTILINE
-            ),
-            "Tree model should contain num_leaves field",
-            id="missing-num_leaves",
         ),
     ],
 )
