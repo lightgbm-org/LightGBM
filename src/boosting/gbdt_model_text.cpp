@@ -22,11 +22,7 @@
 namespace LightGBM {
 
 const char* kModelVersion = "v4";
-
-namespace {
-// marker line written after the last tree in a model file, and checked for when loading one
 constexpr char kEndOfTrees[] = "end of trees";
-}  // namespace
 
 std::string GBDT::DumpModel(int start_iteration, int num_iteration, int feature_importance_type) const {
   std::stringstream str_buf;
@@ -451,7 +447,7 @@ bool GBDT::LoadModelFromString(const char* buffer, size_t len) {
           } else if (strs[0] == "monotone_constraints") {
             key_vals[strs[0]] = cur_line.substr(std::strlen("monotone_constraints="));
           } else {
-            // Use first 128 chars to avoid exceed the message buffer.
+            // Only print up to 128 characters of this line from the model file, to eliminate the risk of writing a huge amount of output
             Log::Fatal("Wrong line at model file: %s", cur_line.substr(0, std::min<size_t>(128, cur_line.size())).c_str());
           }
         }
@@ -559,17 +555,16 @@ bool GBDT::LoadModelFromString(const char* buffer, size_t len) {
     std::vector<size_t> tree_boundaries(tree_sizes.size() + 1, 0);
     int num_trees = static_cast<int>(tree_sizes.size());
 
-    // remaining bytes left to be processed (should only contain trees)
+    // remaining bytes left to be processed (should only contain trees, feature importants, and parameters)
     const size_t available_bytes = static_cast<size_t>(end - p);
 
-    //
+    // check that 'tree_sizes' actually matches the file content
     for (int i = 0; i < num_trees; ++i) {
       // check before adding, to avoid overflow and to avoid reading past the end of the model string
       if (tree_sizes[i] > available_bytes - tree_boundaries[i]) {
         Log::Fatal("Model format error: 'tree_sizes' describes more data than the model contains");
       }
       tree_boundaries[i + 1] = tree_boundaries[i] + tree_sizes[i];
-      models_.emplace_back(nullptr);
     }
     // the trees should be followed immediately by the end-of-trees marker
     constexpr size_t kEndOfTreesLen = sizeof(kEndOfTrees) - 1;
@@ -577,6 +572,10 @@ bool GBDT::LoadModelFromString(const char* buffer, size_t len) {
         std::strncmp(p + tree_boundaries[num_trees], kEndOfTrees, kEndOfTreesLen) != 0) {
       Log::Fatal("Model format error: 'tree_sizes' does not match the size of the trees in the model");
     }
+
+    // grow the 'models_' vector to match the number of trees we expect to read
+    models_.resize(num_trees);
+
     OMP_INIT_EX();
     #pragma omp parallel for num_threads(OMP_NUM_THREADS()) schedule(static)
     for (int i = 0; i < num_trees; ++i) {
@@ -590,7 +589,7 @@ bool GBDT::LoadModelFromString(const char* buffer, size_t len) {
         size_t used_len = 0;
         models_[i].reset(new Tree(cur_p, &used_len));
       } else {
-        // Use first 128 chars to avoid exceed the message buffer.
+        // Only print up to 128 characters of this line from the model file, to eliminate the risk of writing a huge amount of output
         Log::Fatal("Model format error, expected a line beginning 'Tree=' here. Saw: %s", cur_line.substr(0, std::min<size_t>(128, cur_line.size())).c_str());
       }
       OMP_LOOP_EX_END();
