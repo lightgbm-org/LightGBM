@@ -3,14 +3,16 @@ from sklearn.datasets import make_blobs, make_regression
 import lightgbm as lgb
 
 SHARED_PARAMS = {
+    # --- deterministic output --- #
     "deterministic": True,
     "force_row_wise": True,
     "max_depth": 3,
+    "num_thread": 1,
+    "seed": 708,
+    # --- small output --- #
     "min_data_in_bin": 5,
     "min_data_in_leaf": 5,
     "num_leaves": 7,
-    "num_thread": 1,
-    "seed": 708,
 }
 
 # --- binary classification --- #
