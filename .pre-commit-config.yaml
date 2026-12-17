@@ -20,12 +20,8 @@ repos:
     hooks:
       - id: check-executables-have-shebangs
       - id: check-added-large-files
-        name: check-added-large-files (entire repo)
-        args: ["--maxkb=2500"]
-      - id: check-added-large-files
-        name: check-added-large-files (tests/data)
+        name: check-added-large-files
         args: ["--maxkb=15"]
-        files: ^tests/data/
       - id: check-case-conflict
       - id: check-illegal-windows-names
       - id: check-json
