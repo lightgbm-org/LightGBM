@@ -18,27 +18,33 @@ def rng_fixed_seed():
 def model_file_dir() -> Path:
     return (Path(__file__).absolute().parents[1] / "data" / "model-files").resolve()
 
+
 @pytest.fixture(scope="session")
 def model_filepath_binary_classification(model_file_dir: Path) -> Path:
     return model_file_dir / "binary-classification.txt"
+
 
 @pytest.fixture(scope="session")
 def model_text_binary_classification(model_filepath_binary_classification) -> str:
     with open(model_filepath_binary_classification) as f:
         return f.read()
 
+
 @pytest.fixture(scope="session")
 def model_filepath_multiclass_classification(model_file_dir: Path) -> Path:
     return model_file_dir / "multiclass-classification.txt"
+
 
 @pytest.fixture(scope="session")
 def model_text_multiclass_classification(model_filepath_multiclass_classification) -> str:
     with open(model_filepath_multiclass_classification) as f:
         return f.read()
 
+
 @pytest.fixture(scope="session")
 def model_filepath_regression(model_file_dir: Path) -> Path:
     return model_file_dir / "regression.txt"
+
 
 @pytest.fixture(scope="session")
 def model_text_regression(model_filepath_regression) -> str:

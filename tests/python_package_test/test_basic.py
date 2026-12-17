@@ -153,8 +153,7 @@ def test_model_loading_raises_informative_error_on_non_exist_file():
     with pytest.raises(lgb.basic.LightGBMError, match="Could not open does-not-exist.txt"):
         lgb.Booster(model_file="does-not-exist.txt")
 
-# NOTE: Any edits that fully remove lines should also remove 'tree_sizes'.
-#       Otherwise, the expected error won't be raised.
+
 @pytest.mark.parametrize(
     ("edit_function", "err_msg"),
     [
@@ -168,13 +167,11 @@ def test_model_loading_raises_informative_error_on_non_exist_file():
             # Same length as the original, so 'tree_sizes' stays correct and the per-tree check is reached.
             # Uses the second tree, because the header parser stops at the first 'Tree=' line.
             lambda model_str: model_str.replace("Tree=1", "tree=1"),
-            "Model format error, expect a tree here",
+            "Model format error, expected a line beginning 'Tree=' here. Saw: tree=1",
             id="malformed-tree-header",
         ),
         pytest.param(
-            lambda model_str: re.sub(
-                r"^num_leaves=.*\n", "", model_str, flags=re.MULTILINE
-            ),
+            lambda model_str: re.sub(r"^num_leaves=.*\n", "", model_str, flags=re.MULTILINE),
             "'tree_sizes' does not match the size of the trees in the model",
             id="missing-num_leaves-stale-tree_sizes",
         ),
@@ -184,9 +181,7 @@ def test_model_loading_raises_informative_error_on_non_exist_file():
             id="tree_sizes-too-large",
         ),
         pytest.param(
-            lambda model_str: re.sub(
-                r"^(num_leaves|tree_sizes)=.*\n", "", model_str, flags=re.MULTILINE
-            ),
+            lambda model_str: re.sub(r"^(num_leaves|tree_sizes)=.*\n", "", model_str, flags=re.MULTILINE),
             "Tree model should contain num_leaves field",
             id="missing-num_leaves",
         ),
@@ -197,7 +192,9 @@ def test_model_loading_raises_informative_error_on_non_exist_file():
         ),
     ],
 )
-def test_model_loading_raises_informative_error_on_malformed_file(model_text_regression, tmp_path, edit_function, err_msg):
+def test_model_loading_raises_informative_error_on_malformed_file(
+    model_text_regression, tmp_path, edit_function, err_msg
+):
     malformed_text = edit_function(model_text_regression)
     assert malformed_text != model_text_regression, "edit did not change the model text"
     model_file = tmp_path / "malformed-model.txt"
@@ -206,6 +203,8 @@ def test_model_loading_raises_informative_error_on_malformed_file(model_text_reg
         f.write(malformed_text)
     with pytest.raises(lgb.basic.LightGBMError, match=err_msg):
         lgb.Booster(model_file=model_file)
+    with pytest.raises(lgb.basic.LightGBMError, match=err_msg):
+        lgb.Booster(model_str=malformed_text)
 
 
 def test_booster_rollback_one_iter(rng):

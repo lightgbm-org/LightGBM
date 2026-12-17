@@ -562,7 +562,7 @@ bool GBDT::LoadModelFromString(const char* buffer, size_t len) {
     // remaining bytes left to be processed (should only contain trees)
     const size_t available_bytes = static_cast<size_t>(end - p);
 
-    // 
+    //
     for (int i = 0; i < num_trees; ++i) {
       // check before adding, to avoid overflow and to avoid reading past the end of the model string
       if (tree_sizes[i] > available_bytes - tree_boundaries[i]) {
@@ -590,7 +590,8 @@ bool GBDT::LoadModelFromString(const char* buffer, size_t len) {
         size_t used_len = 0;
         models_[i].reset(new Tree(cur_p, &used_len));
       } else {
-        Log::Fatal("Model format error, expect a tree here. met %s", cur_line.c_str());
+        // Use first 128 chars to avoid exceed the message buffer.
+        Log::Fatal("Model format error, expected a line beginning 'Tree=' here. Saw: %s", cur_line.substr(0, std::min<size_t>(128, cur_line.size())).c_str());
       }
       OMP_LOOP_EX_END();
     }
