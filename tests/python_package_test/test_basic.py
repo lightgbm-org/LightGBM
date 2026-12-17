@@ -201,7 +201,9 @@ def test_model_loading_raises_informative_error_on_malformed_file(model_text_reg
     malformed_text = edit_function(model_text_regression)
     assert malformed_text != model_text_regression, "edit did not change the model text"
     model_file = tmp_path / "malformed-model.txt"
-    model_file.write_text(malformed_text)
+    # newline="\n" avoids Windows converting to "\r\n", which would make 'tree_sizes' wrong
+    with model_file.open("wt", newline="\n") as f:
+        f.write(malformed_text)
     with pytest.raises(lgb.basic.LightGBMError, match=err_msg):
         lgb.Booster(model_file=model_file)
 

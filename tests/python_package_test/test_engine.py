@@ -1597,7 +1597,8 @@ def test_parameters_are_loaded_from_model_file(tmp_path, capsys, rng):
         model_contents = f.readlines()
     params_start = model_contents.index("parameters:\n")
     model_contents.insert(params_start + 1, "[max_conflict_rate: 0]\n")
-    with model_file.open("wt") as f:
+    # newline="\n" avoids Windows converting to "\r\n", which would make 'tree_sizes' wrong
+    with model_file.open("wt", newline="\n") as f:
         f.writelines(model_contents)
     bst = lgb.Booster(model_file=model_file)
     expected_msg = "[LightGBM] [Warning] Ignoring unrecognized parameter 'max_conflict_rate' found in model string."
