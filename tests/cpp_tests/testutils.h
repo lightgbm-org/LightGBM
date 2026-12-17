@@ -28,11 +28,6 @@ class TestUtils {
   static int LoadDatasetFromExamples(const char* filename, const char* config, DatasetHandle* out);
 
   /*!
-   * Returns a human-readable name for a type (demangled on GCC and Clang).
-   */
-  static std::string TypeName(const std::type_info& type);
-
-  /*!
    * Runs 'fn' and checks that it throws an exception of type 'ExceptionType' whose what() is exactly
    * 'expected_message'. Records a test failure otherwise (nothing thrown, a different type, or a different message).
    *
@@ -44,7 +39,7 @@ class TestUtils {
   static void ExpectThrowsWithMessage(Fn fn, const std::string& expected_message) {
     static_assert(std::is_base_of<std::exception, ExceptionType>::value,
                   "ExceptionType must derive from std::exception");
-    const std::string expected = TypeName(typeid(ExceptionType)) + "(\"" + expected_message + "\")";
+    const std::string expected = std::string(typeid(ExceptionType).name()) + "(\"" + expected_message + "\")";
     try {
       fn();
       ADD_FAILURE() << "expected " << expected << ", but nothing was thrown";
@@ -52,7 +47,7 @@ class TestUtils {
       EXPECT_EQ(expected_message, e.what());
     } catch (const std::exception& e) {
       // typeid on a polymorphic reference gives the dynamic type of the exception that was thrown
-      ADD_FAILURE() << "expected " << expected << ", but got " << TypeName(typeid(e)) << "(\"" << e.what() << "\")";
+      ADD_FAILURE() << "expected " << expected << ", but got " << typeid(e).name() << "(\"" << e.what() << "\")";
     } catch (...) {
       ADD_FAILURE() << "expected " << expected << ", but got an exception not derived from std::exception";
     }

@@ -165,7 +165,6 @@ def test_model_loading_raises_informative_error_on_non_exist_file():
         ),
         pytest.param(
             # Same length as the original, so 'tree_sizes' stays correct and the per-tree check is reached.
-            # Uses the second tree, because the header parser stops at the first 'Tree=' line.
             lambda model_str: model_str.replace("Tree=1", "tree=1"),
             "Model format error, expected a line beginning 'Tree=' here. Saw: tree=1",
             id="malformed-tree-header",
@@ -199,6 +198,7 @@ def test_model_loading_raises_informative_error_on_malformed_file(
     assert malformed_text != model_text_regression, "edit did not change the model text"
     model_file = tmp_path / "malformed-model.txt"
     # newline="\n" avoids Windows converting to "\r\n", which would make 'tree_sizes' wrong
+    # ref: https://github.com/lightgbm-org/LightGBM/issues/5508
     with model_file.open("wt", newline="\n") as f:
         f.write(malformed_text)
     with pytest.raises(lgb.basic.LightGBMError, match=err_msg):
