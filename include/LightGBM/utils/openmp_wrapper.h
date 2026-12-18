@@ -47,18 +47,30 @@ LIGHTGBM_EXTERN_C int OMP_NUM_THREADS();
 */
 LIGHTGBM_EXTERN_C void OMP_SET_NUM_THREADS(int num_threads);
 
+// Handle exceptions thrown in parallel OpenMP regions.
 class ThreadExceptionHelper {
  public:
   ThreadExceptionHelper() {
     ex_ptr_ = nullptr;
   }
 
-  ~ThreadExceptionHelper() {
+  // Destructors are 'noexcept' by default since C++11.
+  //
+  // This one is marked 'noexcept(false)' so that an exception left in storage but never rethrown
+  // (e.g. a missing OMP_THROW_EX()) surfaces as a normal, catchable exception instead of std::terminate().
+  //
+  // Note that if this destructor runs while another exception is already unwinding the stack,
+  // throwing from it still calls std::terminate().
+  ~ThreadExceptionHelper() noexcept(false) {
     ReThrow();
   }
   void ReThrow() {
     if (ex_ptr_ != nullptr) {
-      std::rethrow_exception(ex_ptr_);
+      // Copy the stored exception pointer and clear the member before throwing, so that a later
+      // call to ReThrow() (including the one in the destructor) does not throw the same exception again.
+      auto ex_ptr = ex_ptr_;
+      ex_ptr_ = nullptr;
+      std::rethrow_exception(ex_ptr);
     }
   }
   void CaptureException() {
@@ -83,7 +95,7 @@ class ThreadExceptionHelper {
 #define OMP_LOOP_EX_END()                 \
   }                                       \
   catch (std::exception & ex) {           \
-    Log::Warning(ex.what());              \
+    Log::Warning("%s", ex.what());        \
     omp_except_helper.CaptureException(); \
   }                                       \
   catch (...) {                           \
