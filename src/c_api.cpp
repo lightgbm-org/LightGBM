@@ -786,6 +786,10 @@ class Booster {
                       config.precise_float_parser);
   }
 
+  void GetOOBPredictAt(bool is_raw_score, double* out_result, int64_t* out_len) const {
+    boosting_->GetOOBPredictAt(is_raw_score, out_result, out_len);
+  }
+
   void GetPredictAt(int data_idx, double* out_result, int64_t* out_len) const {
     boosting_->GetPredictAt(data_idx, out_result, out_len);
   }
@@ -2248,6 +2252,16 @@ int LGBM_BoosterGetPredict(BoosterHandle handle,
   API_BEGIN();
   Booster* ref_booster = reinterpret_cast<Booster*>(handle);
   ref_booster->GetPredictAt(data_idx, out_result, out_len);
+  API_END();
+}
+
+int LGBM_BoosterGetOOBPredict(BoosterHandle handle,
+                              int predict_type,
+                              int64_t* out_len,
+                              double* out_result) {
+  API_BEGIN();
+  Booster* ref_booster = reinterpret_cast<Booster*>(handle);
+  ref_booster->GetOOBPredictAt(predict_type == C_API_PREDICT_RAW_SCORE, out_result, out_len);
   API_END();
 }
 

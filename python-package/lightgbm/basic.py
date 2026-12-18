@@ -5550,6 +5550,42 @@ class Booster:
             result = result.reshape(num_data, self.__num_class, order="F")
         return result
 
+    def oob_predict(self, raw_score: bool = False) -> np.ndarray:
+        """Get out-of-bag predictions for the training data of a random forest.
+
+        Needs ``boosting='rf'``, ``oob_prediction=True`` and the training data still in the Booster
+        (use ``keep_training_booster=True`` in :func:`~lightgbm.train`).
+        Rows that were in the bag of every tree get ``NaN``.
+
+        Parameters
+        ----------
+        raw_score : bool, optional (default=False)
+            Whether to return the average of the raw outputs of the trees instead of the transformed prediction.
+            Note that ``predict(raw_score=True)`` of a random forest returns their sum.
+
+        Returns
+        -------
+        result : numpy array of shape = [n_samples] or [n_samples, n_classes]
+            OOB predictions for the rows of the training data.
+        """  # noqa: DOC105
+        if getattr(self, "train_set", None) is None:
+            raise LightGBMError(
+                "The training data is no longer available, use keep_training_booster=True in lightgbm.train()."
+            )
+        num_data = self.train_set.num_data()
+        result: np.ndarray = np.empty(num_data * self.__num_class, dtype=np.float64)
+        _safe_call(
+            _LIB.LGBM_BoosterGetOOBPredict(
+                self._handle,
+                ctypes.c_int(_C_API_PREDICT_RAW_SCORE if raw_score else _C_API_PREDICT_NORMAL),
+                ctypes.byref(ctypes.c_int64(0)),
+                result.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
+            )
+        )
+        if self.__num_class > 1:
+            result = result.reshape(num_data, self.__num_class, order="F")
+        return result
+
     def __get_eval_info(self) -> None:
         """Get inner evaluation count and names."""
         if self.__need_reload_eval_info:
