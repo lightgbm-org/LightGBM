@@ -748,18 +748,17 @@ def test_polars_unsupported_dtypes(dtype, values):
         lgb.Dataset(df, label=y).construct()
 
 
-@pytest.mark.parametrize("swap", [False, True])
-def test_add_features_from_other_dataframe_library_without_pyarrow_frees_raw_data(swap):
+def test_add_features_from_other_dataframe_library_without_pyarrow_frees_raw_data():
     pd = pytest.importorskip("pandas")
-    frames = [pl.DataFrame({"a": [1.0, 2.0, 3.0]}), pd.DataFrame({"b": [4.0, 5.0, 6.0]})]
-    if swap:
-        frames.reverse()
-    ds1, ds2 = (lgb.Dataset(frame, free_raw_data=False).construct() for frame in frames)
+    pl_df = pl.DataFrame({"a": [1.0, 2.0, 3.0]})
+    pd_df = pd.DataFrame({"b": [4.0, 5.0, 6.0]})
 
-    with (
-        mock.patch.object(lgb.basic, "_pyarrow_installed", return_value=False),
-        pytest.warns(UserWarning, match="Freeing raw data"),
-    ):
-        ds1.add_features_from(ds2)
-
-    assert ds1.data is None
+    for self_df, other_df in [(pl_df, pd_df), (pd_df, pl_df)]:
+        ds = lgb.Dataset(self_df, free_raw_data=False).construct()
+        other = lgb.Dataset(other_df, free_raw_data=False).construct()
+        with (
+            mock.patch.object(lgb.basic, "_pyarrow_installed", return_value=False),
+            pytest.warns(UserWarning, match="requires pyarrow"),
+        ):
+            ds.add_features_from(other)
+        assert ds.data is None

@@ -33,7 +33,6 @@ import scipy.sparse
 from .compat import (
     PANDAS_INSTALLED,
     _pyarrow_installed,
-    concat,
     pd_CategoricalDtype,
     pd_DataFrame,
     pd_Series,
@@ -425,6 +424,9 @@ def _to_backend(data: nw.DataFrame, backend: nw.Implementation) -> Optional[nw.D
     if data.implementation is backend:
         return data
     if not _pyarrow_installed():
+        _log_warning(
+            "Combining raw data from different DataFrame libraries requires pyarrow. Install `lightgbm[arrow]`."
+        )
         return None
     return nw.from_arrow(_arrow_exportable(data), backend=backend.to_native_namespace())
 
@@ -437,16 +439,15 @@ def _hstack_dataframe(data: nw.DataFrame, other: Any, names: List[str]) -> Any:
     Returns ``None`` if ``other`` is of a type that cannot be appended.
     """
     backend = data.implementation
-    other_df: Optional[nw.DataFrame]
     if nwd.is_into_dataframe(other):
         other_df = _to_backend(nw.from_native(other), backend)
+        if other_df is None:
+            return None
     elif isinstance(other, np.ndarray):
         other_df = nw.from_numpy(other, backend=backend)
     elif isinstance(other, scipy.sparse.spmatrix):
         other_df = nw.from_numpy(other.toarray(), backend=backend)
     else:
-        return None
-    if other_df is None:
         return None
     n_cols = data.shape[1]
     data = data.rename(dict(zip(data.columns, names[:n_cols], strict=True)))
@@ -3703,26 +3704,6 @@ class Dataset:
                 elif nwd.is_into_dataframe(other.data):
                     self.data = scipy.sparse.hstack(
                         (self.data, nw.from_native(other.data).to_numpy()), format=sparse_format
-                    )
-                else:
-                    self.data = None
-            elif isinstance(self.data, pd_DataFrame):
-                if not PANDAS_INSTALLED:
-                    raise LightGBMError(
-                        "Cannot add features to DataFrame type of raw data "
-                        "without pandas installed. "
-                        "Install pandas and restart your session."
-                    )
-                if isinstance(other.data, np.ndarray):
-                    self.data = concat((self.data, pd_DataFrame(other.data)), axis=1, ignore_index=True)
-                elif isinstance(other.data, scipy.sparse.spmatrix):
-                    self.data = concat((self.data, pd_DataFrame(other.data.toarray())), axis=1, ignore_index=True)
-                elif nwd.is_into_dataframe(other.data):
-                    other_df = _to_backend(nw.from_native(other.data), nw.Implementation.PANDAS)
-                    self.data = (
-                        None
-                        if other_df is None
-                        else concat((self.data, other_df.to_native()), axis=1, ignore_index=True)
                     )
                 else:
                     self.data = None

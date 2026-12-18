@@ -483,6 +483,52 @@ def test_add_features_from_different_sources(rng):
             assert d1.feature_name == res_feature_names
 
 
+@pytest.mark.parametrize("backend", ["pandas", "pyarrow", "polars"])
+def test_add_features_from_dataframe(backend):
+    pytest.importorskip(backend)
+    # take `other` from another DataFrame library, which requires pyarrow
+    other_backend = "pyarrow" if backend == "pandas" else "pandas"
+    pytest.importorskip(other_backend)
+    pytest.importorskip("pyarrow")
+    data = nw.from_dict({"a": [1.0, 2.0, 3.0], "b": [4.0, 5.0, 6.0]}, backend=backend).to_native()
+    other_data = nw.from_dict(
+        {"a": [7, 8, 9], "c": [True, False, True]},
+        schema={"a": nw.Int32(), "c": nw.Boolean()},
+        backend=other_backend,
+    ).to_native()
+    if other_backend == "pandas":
+        # a non-default index must not be read as a column
+        other_data.index = [12, 10, 11]
+    ds = lgb.Dataset(data, feature_name=["x", "a"], free_raw_data=False).construct()
+    other = lgb.Dataset(other_data, free_raw_data=False).construct()
+
+    ds.add_features_from(other)
+
+    result = ds.get_data()
+    assert isinstance(result, type(data))
+    result = nw.from_native(result)
+    assert result.columns == ds.feature_name == ["x", "a", "D2_a", "c"]
+    assert result.schema == {"x": nw.Float64(), "a": nw.Float64(), "D2_a": nw.Int32(), "c": nw.Boolean()}
+    assert result.to_dict(as_series=False) == {
+        "x": [1.0, 2.0, 3.0],
+        "a": [4.0, 5.0, 6.0],
+        "D2_a": [7, 8, 9],
+        "c": [True, False, True],
+    }
+
+
+def test_add_features_from_pandas_aligns_rows_by_position():
+    # https://github.com/lightgbm-org/LightGBM/issues/7594
+    pd = pytest.importorskip("pandas")
+    ds = lgb.Dataset(pd.DataFrame({"a": [1.0, 2.0, 3.0]}, index=[2, 0, 1]), free_raw_data=False).construct()
+    other = lgb.Dataset(pd.DataFrame({"b": [4.0, 5.0, 6.0]}, index=[10, 11, 12]), free_raw_data=False).construct()
+
+    ds.add_features_from(other)
+
+    expected = pd.DataFrame({"a": [1.0, 2.0, 3.0], "b": [4.0, 5.0, 6.0]}, index=[2, 0, 1])
+    pd.testing.assert_frame_equal(ds.get_data(), expected)
+
+
 def test_add_features_does_not_fail_if_initial_dataset_has_zero_informative_features(capsys, rng):
     arr_a = np.zeros((100, 1), dtype=np.float32)
     arr_b = rng.uniform(size=(100, 5))
