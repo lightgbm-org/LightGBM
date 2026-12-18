@@ -455,25 +455,28 @@ def test_add_features_from_different_sources(rng):
     immergeable_dds = [seq_ds, npy_list_ds]
     raw_data_warning = "^Cannot add features from "
     categorical_warning = r"^Resetting categorical features\."
+
+    def add_features_expecting_raw_data_warning(target, source):
+        with pytest.warns(UserWarning, match=f"{raw_data_warning}|{categorical_warning}") as caught:
+            target.add_features_from(source)
+
+        assert len(caught) == 2
+        assert all(warning.category is UserWarning for warning in caught)
+        messages = [str(warning.message) for warning in caught]
+        assert any(re.match(raw_data_warning, message) for message in messages), messages
+        assert any(re.match(categorical_warning, message) for message in messages), messages
+
     for x_1 in xxs:
         # test that method works even with free_raw_data=True
         d1 = lgb.Dataset(x_1, feature_name=names, free_raw_data=True).construct()
         d2 = lgb.Dataset(x_1, feature_name=names, free_raw_data=True).construct()
-        with (
-            pytest.warns(UserWarning, match=categorical_warning),
-            pytest.warns(UserWarning, match=raw_data_warning),
-        ):
-            d1.add_features_from(d2)
+        add_features_expecting_raw_data_warning(d1, d2)
         assert d1.data is None
 
         # test that method works but sets raw data to None in case of immergeable data types
         d1 = lgb.Dataset(x_1, feature_name=names, free_raw_data=False).construct()
         for d2 in immergeable_dds:
-            with (
-                pytest.warns(UserWarning, match=categorical_warning),
-                pytest.warns(UserWarning, match=raw_data_warning),
-            ):
-                d1.add_features_from(d2)
+            add_features_expecting_raw_data_warning(d1, d2)
             assert d1.data is None
 
         # test that method works for different data types
