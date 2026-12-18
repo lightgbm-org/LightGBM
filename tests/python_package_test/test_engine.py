@@ -2263,10 +2263,11 @@ def test_int32_max_sparse_contribs(rng):
     lgb_train = lgb.Dataset(train_features, train_targets)
     gbm = lgb.train(params, lgb_train, num_boost_round=2)
     csr_input_shape = (3000000, 1000)
-    test_features = csr_matrix(csr_input_shape)
-    for i in range(0, csr_input_shape[0], csr_input_shape[0] // 6):
-        for j in range(0, 1000, 100):
-            test_features[i, j] = random.random()
+    row_indices = range(0, csr_input_shape[0], csr_input_shape[0] // 6)
+    col_indices = range(0, csr_input_shape[1], 100)
+    rows, cols = zip(*itertools.product(row_indices, col_indices), strict=True)
+    values = [random.random() for _ in rows]
+    test_features = csr_matrix((values, (rows, cols)), shape=csr_input_shape)
     y_pred_csr = gbm.predict(test_features, pred_contrib=True)
     # Note there is an extra column added to the output for the expected value
     csr_output_shape = (csr_input_shape[0], csr_input_shape[1] + 1)
