@@ -81,7 +81,29 @@ $files = @(
         ForEach-Object { $_.FullName }
 )
 
+# PSScriptAnalyzer sometimes fails non-deterministically with
+# "Object reference not set to an instance of an object".
+# Retry only that specific error, a few times, before failing.
+#
+# see:
+#
+#  * https://github.com/PowerShell/PSScriptAnalyzer/issues/1351
+#  * https://github.com/lightgbm-org/LightGBM/issues/7581
+#
+$maxAttempts = 3
 foreach ($file in $files) {
     Write-Output "linting '$file'"
-    Invoke-ScriptAnalyzer -Path $file -EnableExit -Settings $settings
+    for ($attempt = 1; $attempt -le $maxAttempts; $attempt++) {
+        try {
+            Invoke-ScriptAnalyzer -Path $file -EnableExit -Settings $settings
+            break
+        } catch {
+            $isFlakyError = $_.Exception.Message -match 'Object reference not set to an instance of an object'
+            if ($isFlakyError -and $attempt -lt $maxAttempts) {
+                Write-Output "  attempt $attempt failed with known flaky PSScriptAnalyzer error, retrying"
+            } else {
+                throw
+            }
+        }
+    }
 }
