@@ -809,18 +809,12 @@ def test_list_to_1d_numpy(collection, dtype, rng):
     if collection.startswith("pd"):
         pd = pytest.importorskip("pandas")
         y = pd.Series(y)
-        if pd.api.types.is_object_dtype(y):
+        if pd.api.types.is_object_dtype(y) or pd.api.types.is_string_dtype(y):
+            ds = lgb.Dataset(np.zeros((len(y), 1)), params={"verbose": -1}).construct()
             with pytest.raises(
-                ValueError,
-                match=r"pandas dtypes must be int, float or bool\.\nFields with bad pandas dtypes: 0: object",
+                ValueError, match=r"label dtypes must be int, float or bool\.\nColumns with bad dtypes: 0: String"
             ):
-                lgb.basic._list_to_1d_numpy(data=y, dtype=np.float32, name=custom_name)
-            return
-        elif pd.api.types.is_string_dtype(y):
-            with pytest.raises(
-                ValueError, match=r"pandas dtypes must be int, float or bool\.\nFields with bad pandas dtypes: 0: str"
-            ):
-                lgb.basic._list_to_1d_numpy(data=y, dtype=np.float32, name=custom_name)
+                ds.set_label(y)
             return
 
     if isinstance(y, np.ndarray) and len(y.shape) == 2:

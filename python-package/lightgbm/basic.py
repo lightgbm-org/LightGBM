@@ -371,8 +371,7 @@ def _list_to_1d_numpy(
     elif _is_1d_list(data):
         return np.asarray(data, dtype=dtype)
     elif isinstance(data, pd_Series):
-        _check_for_bad_pandas_dtypes(data.to_frame().dtypes)
-        return np.asarray(data, dtype=dtype)  # SparseArray should be supported as well
+        return np.ravel(_pandas_to_numpy(data.to_frame(), target_dtype=dtype))
     else:
         raise TypeError(
             f"Wrong type({type(data).__name__}) for {name}.\nIt should be list, numpy 1-D array or pandas Series"
@@ -466,7 +465,6 @@ def _data_to_2d_numpy(
     if _is_2d_list(data):
         return np.array(data, dtype=dtype)
     if isinstance(data, pd_DataFrame):
-        _check_for_bad_pandas_dtypes(data.dtypes)
         return _cast_numpy_array_to_dtype(data.values, dtype)
     raise TypeError(
         f"Wrong type({type(data).__name__}) for {name}.\n"
@@ -770,49 +768,47 @@ def _is_allowed_numpy_dtype(dtype: type) -> bool:
     return issubclass(dtype, (np.integer, np.floating, np.bool_)) and not issubclass(dtype, (np.timedelta64, float128))
 
 
-def _check_for_bad_pandas_dtypes(pandas_dtypes_series: pd_Series) -> None:
-    bad_pandas_dtypes = [
-        f"{column_name}: {pandas_dtype}"
-        for column_name, pandas_dtype in pandas_dtypes_series.items()
-        if not _is_allowed_numpy_dtype(pandas_dtype.type)
-    ]
-    if bad_pandas_dtypes:
-        raise ValueError(
-            f"pandas dtypes must be int, float or bool.\nFields with bad pandas dtypes: {', '.join(bad_pandas_dtypes)}"
-        )
-
-
-def _check_for_bad_narwhals_dtypes(data: nw.DataFrame) -> None:
-    # Narwhals schema inference does not support pandas' SparseDtype columns, so we need to check pandas
-    # types separately to prevent false positives (https://github.com/narwhals-dev/narwhals/issues/3722)
+def _check_for_bad_narwhals_dtypes(data: nw.DataFrame, *, name: str, allow_categorical: bool) -> None:
+    """Raise if a column has a dtype that LightGBM can't read. Fields (label, weight, ...) can't be categorical."""
+    # only the types that the Arrow reader in src/arrow/array.hpp supports (no Float16, Int128 or UInt128)
+    allowed_dtypes: Tuple[type, ...] = (
+        nw.Int8,
+        nw.Int16,
+        nw.Int32,
+        nw.Int64,
+        nw.UInt8,
+        nw.UInt16,
+        nw.UInt32,
+        nw.UInt64,
+        nw.Float32,
+        nw.Float64,
+        nw.Boolean,
+    )
+    if allow_categorical:
+        allowed_dtypes += (nw.Categorical, nw.Enum)
+    nw_schema = data.schema
+    bad_types = {col: dtype for col, dtype in nw_schema.items() if not isinstance(dtype, allowed_dtypes)}
     if data.implementation.is_pandas():
-        bad_types = {
-            column_name: dtype
-            for column_name, dtype in data.to_native().dtypes.items()
-            if not isinstance(dtype, pd_CategoricalDtype) and not _is_allowed_numpy_dtype(dtype.type)
-        }
-    else:
-        # only the types that the Arrow reader in src/arrow/array.hpp supports (no Float16, Int128 or UInt128)
-        allowed_dtypes = (
-            nw.Int8,
-            nw.Int16,
-            nw.Int32,
-            nw.Int64,
-            nw.UInt8,
-            nw.UInt16,
-            nw.UInt32,
-            nw.UInt64,
-            nw.Float32,
-            nw.Float64,
-            nw.Boolean,
-            nw.Categorical,
-            nw.Enum,
-        )
-        bad_types = {col: dtype for col, dtype in data.schema.items() if not isinstance(dtype, allowed_dtypes)}
+        for col, pandas_dtype in zip(data.columns, data.to_native().dtypes, strict=True):
+            if isinstance(pandas_dtype, pd_SparseDtype) and _is_allowed_numpy_dtype(pandas_dtype.type):
+                # SparseDtype is supported in the NumPy path (see `_use_numpy_for_pandas`), but narwhals can't infer it
+                # (https://github.com/narwhals-dev/narwhals/issues/3722)
+                bad_types.pop(col, None)
+            elif pandas_dtype == np.float16:
+                # float16 is supported in the NumPy path (see `_use_numpy_for_pandas`), but the Arrow reader doesn't support it
+                bad_types.pop(col, None)
+            elif (
+                allow_categorical
+                and isinstance(nw_schema[col], (nw.Categorical, nw.Enum))
+                and not isinstance(pandas_dtype, pd_CategoricalDtype)
+            ):
+                # narwhals' `cat` namespace only works on pandas CategoricalDtype, not on Arrow dictionaries
+                bad_types[col] = pandas_dtype
     if bad_types:
+        allowed = "int, float, bool, categorical or enum" if allow_categorical else "int, float or bool"
         raise ValueError(
-            f"DataFrame dtypes must be int, float, bool, categorical or enum.\n"
-            f"Fields with bad dtypes: {', '.join(f'{col}: {dtype}' for col, dtype in bad_types.items())}"
+            f"{name} dtypes must be {allowed}.\n"
+            f"Columns with bad dtypes: {', '.join(f'{col}: {dtype}' for col, dtype in bad_types.items())}"
         )
 
 
@@ -820,7 +816,6 @@ def _pandas_to_numpy(
     data: pd_DataFrame,
     target_dtype: "np.typing.DTypeLike",
 ) -> np.ndarray:
-    _check_for_bad_pandas_dtypes(data.dtypes)
     try:
         # most common case (no nullable dtypes)
         return data.to_numpy(dtype=target_dtype, copy=False)
@@ -894,7 +889,7 @@ def _data_from_narwhals(
     # validation
     if len(data.shape) != 2 or data.shape[0] < 1:
         raise ValueError("Input data must be 2 dimensional and non empty.")
-    _check_for_bad_narwhals_dtypes(data)
+    _check_for_bad_narwhals_dtypes(data, name="DataFrame", allow_categorical=True)
 
     # determine feature names
     if feature_name == "auto":
@@ -2969,6 +2964,12 @@ class Dataset:
             )
             return self
 
+        if nwd.is_into_dataframe(data) or nwd.is_into_series(data):
+            nw_data = nw.from_native(data, allow_series=True)
+            if isinstance(nw_data, nw.Series):
+                nw_data = nw_data.to_frame()
+            _check_for_bad_narwhals_dtypes(nw_data, name=field_name, allow_categorical=False)
+
         # If the data is Arrow, we can just pass it to C
         if (nwd.is_into_dataframe(data) or nwd.is_into_series(data)) and not isinstance(
             data, (pd_DataFrame, pd_Series)
@@ -3246,12 +3247,8 @@ class Dataset:
             if isinstance(label, pd_DataFrame):
                 if len(label.columns) > 1:
                     raise ValueError("DataFrame for label cannot have multiple columns")
-                label_array = np.ravel(_pandas_to_numpy(label, target_dtype=np.float32))
-            elif (nwd.is_into_dataframe(label) or nwd.is_into_series(label)) and not isinstance(label, pd_Series):
-                label_array = label
-            else:
-                label_array = _list_to_1d_numpy(data=label, dtype=np.float32, name="label")
-            self.set_field("label", label_array)
+                label = label.iloc[:, 0]
+            self.set_field("label", label)
             self.label = self.get_field("label")  # original values can be modified at cpp side
         return self
 
@@ -3288,8 +3285,6 @@ class Dataset:
 
         # Set field
         if self._handle is not None and weight is not None:
-            if isinstance(weight, pd_Series) or not nwd.is_into_series(weight):
-                weight = _list_to_1d_numpy(data=weight, dtype=np.float32, name="weight")
             self.set_field("weight", weight)
             self.weight = self.get_field("weight")  # original values can be modified at cpp side
         return self
@@ -3350,8 +3345,6 @@ class Dataset:
         """  # noqa: DOC105
         self.group = group
         if self._handle is not None and group is not None:
-            if isinstance(group, pd_Series) or not nwd.is_into_series(group):
-                group = _list_to_1d_numpy(data=group, dtype=np.int32, name="group")
             self.set_field("group", group)
             # original values can be modified at cpp side
             constructed_group = self.get_field("group")
@@ -3377,8 +3370,6 @@ class Dataset:
         """  # noqa: DOC105
         self.position = position
         if self._handle is not None and position is not None:
-            if isinstance(position, pd_Series) or not nwd.is_into_series(position):
-                position = _list_to_1d_numpy(data=position, dtype=np.int32, name="position")
             self.set_field("position", position)
             self.position = self.get_field("position")  # original values can be modified at cpp side
         return self
