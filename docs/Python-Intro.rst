@@ -136,7 +136,12 @@ In LightGBM, the validation data should be aligned with training data.
 LightGBM can use categorical features as input directly.
 It doesn't need to convert to one-hot encoding, and is much faster than one-hot encoding (about 8x speed-up).
 
-**Note**: You should convert your categorical features to ``int`` type before you construct ``Dataset``.
+**Note**: For array-like inputs (e.g. ``numpy``), convert categorical features to non-negative
+``int`` values before constructing the ``Dataset``. For dataframe inputs (e.g. ``pandas``) with
+a categorical dtype, integer codes are extracted automatically. With the default
+``categorical_feature="auto"``, only **unordered** categoricals are auto-detected. Ordered
+categoricals are treated as ordinal numeric features.
+See `Categorical Feature Support <./Advanced-Topics.rst#categorical-feature-support>`__ for details.
 
 **Weights can be set when needed:**
 
@@ -168,6 +173,10 @@ If you are concerned about your memory consumption, you can save memory by:
 2. Explicitly set ``raw_data=None`` after the ``Dataset`` has been constructed
 
 3. Call ``gc``
+
+4. Install ``lightgbm[arrow]`` with ``pip`` / ``uv`` (or install ``pyarrow`` some other way) when you use pandas DataFrames with columns of different dtypes (for example ``float64``
+   and ``category``). LightGBM then reads the columns through Arrow instead of copying the whole DataFrame
+   into one dense NumPy array.
 
 Setting Parameters
 ------------------

@@ -1,5 +1,6 @@
 # coding: utf-8
 from typing import Any, Dict, Optional
+from unittest import mock
 from zoneinfo import ZoneInfo
 
 import numpy as np
@@ -7,7 +8,7 @@ import pytest
 
 import lightgbm as lgb
 
-from .utils import assert_datasets_equal, np_assert_array_equal
+from .utils import BuildInfo, assert_datasets_equal, np_assert_array_equal
 
 pd = pytest.importorskip("pandas")
 
@@ -123,6 +124,45 @@ def test_dataset_construct_fuzzy_boolean(tmp_path):
     assert_datasets_equal(tmp_path, ds_bool, ds_float)
 
 
+def test_pandas_dataset_avoids_dense_copies():
+    pytest.importorskip("pyarrow")
+
+    floats = pd.DataFrame(
+        {
+            "x": np.array([1, 2, 3], dtype=np.float32),
+            "y": np.array([4, 5, 6], dtype=np.float32),
+        }
+    )
+    init_numpy = lgb.Dataset._Dataset__init_from_np2d
+    with mock.patch.object(lgb.Dataset, "_Dataset__init_from_np2d", autospec=True, side_effect=init_numpy) as numpy_spy:
+        lgb.Dataset(floats, label=[0, 1, 0]).construct()
+
+    numpy_spy.assert_called_once()
+    mat = numpy_spy.call_args.kwargs["mat"]
+    expected = floats.to_numpy()
+    assert mat.dtype == np.float32
+    np.testing.assert_array_equal(mat, expected)
+    assert np.shares_memory(mat, expected)
+
+    mixed = pd.DataFrame(
+        {
+            "x": [1.0, 2.0, 3.0],
+            "y": pd.Categorical(["a", "b", "a"]),
+        }
+    )
+    init_arrow = lgb.Dataset._Dataset__init_from_narwhals
+    with mock.patch.object(
+        lgb.Dataset, "_Dataset__init_from_narwhals", autospec=True, side_effect=init_arrow
+    ) as arrow_spy:
+        lgb.Dataset(mixed, label=[0, 1, 0]).construct()
+
+    arrow_spy.assert_called_once()
+    data = arrow_spy.call_args.kwargs["data"].to_native()
+    assert list(data.columns) == list(mixed.columns)
+    np.testing.assert_array_equal(data["x"], mixed["x"])
+    np.testing.assert_array_equal(data["y"], [0, 1, 0])
+
+
 # -------------------------------------------- FIELDS ------------------------------------------- #
 
 
@@ -132,7 +172,11 @@ def test_dataset_construct_fields_fuzzy():
     weights = generate_random_pandas_series(num_datapoints=1000, seed=42, generate_nulls=False)
     init_scores = generate_random_pandas_series(num_datapoints=1000, seed=44, generate_nulls=False)
     groups = np.array([300, 400, 50, 250], dtype=np.int32)
-    positions = np.random.default_rng(45).integers(0, 10, size=1000, dtype=np.int32)
+    # positions in learning to rank are not supported in the CUDA version yet
+    if BuildInfo.has_cuda:
+        positions = None
+    else:
+        positions = np.random.default_rng(45).integers(0, 10, size=1000, dtype=np.int32)
 
     pandas_dataset = lgb.Dataset(
         df,
@@ -154,7 +198,10 @@ def test_dataset_construct_fields_fuzzy():
     )
     numpy_dataset.construct()
 
-    for field in ("label", "weight", "group", "init_score", "position"):
+    fields = ["label", "weight", "group", "init_score"]
+    if not BuildInfo.has_cuda:
+        fields.append("position")
+    for field in fields:
         np_assert_array_equal(pandas_dataset.get_field(field), numpy_dataset.get_field(field), strict=True)
 
 
@@ -217,6 +264,7 @@ def test_dataset_construct_groups(dtype):
 
 
 @pytest.mark.parametrize("dtype", [np.int32, np.int64])
+@pytest.mark.skipif(BuildInfo.has_cuda, reason="Positions in learning to rank is not supported in CUDA version yet")
 def test_dataset_construct_position(dtype):
     data = generate_dummy_pandas_frame()
     positions = pd.Series([0, 1, 2, 3, 4], dtype=dtype)
@@ -229,6 +277,7 @@ def test_dataset_construct_position(dtype):
 
 
 @pytest.mark.parametrize("dtype", [np.int32, np.int64])
+@pytest.mark.skipif(BuildInfo.has_cuda, reason="Positions in learning to rank is not supported in CUDA version yet")
 def test_dataset_construct_position_with_duplicates_and_out_of_order(dtype):
     data = generate_dummy_pandas_frame()
     positions = pd.Series([15, 15, 8, 27, 15], dtype=dtype)
@@ -502,14 +551,14 @@ def test_categorical_encoding_registered_but_unobserved(tmp_path):
     assert train_ds.params["categorical_column"] == [0]  # only unordered column is treated as categorical
 
     # Python-side encoding: both ordered and unordered columns use all registered categories to encode
-    valid_df_encoded = lgb.basic._data_from_pandas(
+    valid_df_encoded = lgb.basic._data_from_narwhals(
         data=valid_df,
         feature_name="auto",
         categorical_feature="auto",
         pandas_categorical=train_ds.pandas_categorical,
     )[0]
-    assert valid_df_encoded[:, 0].tolist() == [0.0, 1.0, 3.0]  # a -> 0, b -> 1, d -> 3
-    assert valid_df_encoded[:, 1].tolist() == [3.0, 0.0, 1.0]  # h -> 3, e -> 0, f -> 1
+    assert valid_df_encoded.iloc[:, 0].tolist() == [0.0, 1.0, 3.0]  # a -> 0, b -> 1, d -> 3
+    assert valid_df_encoded.iloc[:, 1].tolist() == [3.0, 0.0, 1.0]  # h -> 3, e -> 0, f -> 1
 
     # C++ binning
     # - Unordered columns: only codes observed during training are binned. Unseen codes are treated as missing.
@@ -581,12 +630,13 @@ def test_pandas_categorical_code_conversion_doesnt_modify_original_data(feature_
         pandas_categorical = [["a", "b"]]
     else:
         pandas_categorical = [["a"]]
-    data = lgb.basic._data_from_pandas(
+    data = lgb.basic._data_from_narwhals(
         data=df,
         feature_name=feature_name,
         categorical_feature="auto",
         pandas_categorical=pandas_categorical,
     )[0]
+    data = lgb.basic._pandas_df_to_numpy(data)
     # check that the original data wasn't modified
     np.testing.assert_equal(df["x1"], X[:, 0])
     # check that the built data has the codes
@@ -599,6 +649,36 @@ def test_pandas_categorical_code_conversion_doesnt_modify_original_data(feature_
         a_code = df["x1"].cat.categories.get_loc("a")
         codes = np.where(df["x1"] == "a", a_code, np.nan)
     np.testing.assert_equal(codes, data[:, 0])
+
+
+def test_dataset_and_predict_use_float32_matrix(rng):
+    pytest.importorskip("pyarrow")
+    categories = [f"c{i}" for i in range(50)]
+    values = [categories[i % 50] for i in range(600)]
+    values[1] = None
+    df = pd.DataFrame(
+        {
+            "x": rng.uniform(size=600).astype(np.float32),
+            "unordered_col": pd.Categorical(values, categories=categories),
+            "ordered_col": pd.Categorical(values, categories=categories, ordered=True),
+        }
+    )
+    y = rng.uniform(size=600)
+
+    init_from_narwhals = lgb.Dataset._Dataset__init_from_narwhals
+    with mock.patch.object(
+        lgb.Dataset, "_Dataset__init_from_narwhals", autospec=True, side_effect=init_from_narwhals
+    ) as mock_init:
+        dataset = lgb.Dataset(df, label=y, params=dummy_dataset_params()).construct()
+    assert (mock_init.call_args.kwargs["data"].to_native().dtypes == np.float32).all()
+
+    bst = lgb.train({"verbose": -1, "min_data_in_leaf": 1}, dataset, num_boost_round=2)
+    pred_for_narwhals = lgb.basic._InnerPredictor._InnerPredictor__pred_for_narwhals
+    with mock.patch.object(
+        lgb.basic._InnerPredictor, "_InnerPredictor__pred_for_narwhals", autospec=True, side_effect=pred_for_narwhals
+    ) as mock_pred:
+        bst.predict(df)
+    assert (mock_pred.call_args.kwargs["data"].to_native().dtypes == np.float32).all()
 
 
 # ---------------------------------------- DTYPE VALIDATION --------------------------------------- #
@@ -655,5 +735,5 @@ def test_pandas_unsupported_dtypes(dtype, values):
     df = pd.DataFrame({"test_col": pd.Series(values, dtype=dtype), "num_col": [1.0, 2.0, 3.0]})
     y = [0, 1, 0]
 
-    with pytest.raises(ValueError, match="pandas dtypes must be int, float or bool"):
+    with pytest.raises(ValueError, match="DataFrame dtypes must be int, float, bool, categorical or enum"):
         lgb.Dataset(df, label=y).construct()
