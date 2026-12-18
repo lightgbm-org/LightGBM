@@ -1,4 +1,5 @@
 # coding: utf-8
+from importlib.util import find_spec
 from typing import Any, Dict, Optional
 from unittest import mock
 from zoneinfo import ZoneInfo
@@ -11,6 +12,7 @@ import lightgbm as lgb
 from .utils import BuildInfo, assert_datasets_equal, np_assert_array_equal
 
 pd = pytest.importorskip("pandas")
+requires_pyarrow = pytest.mark.skipif(find_spec("pyarrow") is None, reason="pyarrow is not installed")
 
 
 # ----------------------------------------------------------------------------------------------- #
@@ -208,10 +210,24 @@ def test_dataset_construct_fields_fuzzy():
 # -------------------------------------------- LABELS ------------------------------------------- #
 
 
-@pytest.mark.parametrize("dtype", [np.int8, np.int16, np.int32, np.int64, np.float32, np.float64, bool])
+@pytest.mark.parametrize(
+    "dtype",
+    [
+        np.int8,
+        np.int16,
+        np.int32,
+        np.int64,
+        np.float32,
+        np.float64,
+        bool,
+        pytest.param("int64[pyarrow]", marks=requires_pyarrow),
+        pytest.param("double[pyarrow]", marks=requires_pyarrow),
+        pytest.param("bool[pyarrow]", marks=requires_pyarrow),
+    ],
+)
 def test_dataset_construct_labels(dtype):
     data = generate_dummy_pandas_frame()
-    labels = pd.Series([0, 1, 0, 0, 1], dtype=dtype)
+    labels = pd.Series([0, 1, 0, 0, 1]).astype(dtype)
     dataset = lgb.Dataset(data, label=labels, params=dummy_dataset_params())
     dataset.construct()
 
@@ -232,7 +248,15 @@ def test_dataset_construct_weights_none():
     assert dataset.get_field("weight") is None
 
 
-@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+@pytest.mark.parametrize(
+    "dtype",
+    [
+        np.float32,
+        np.float64,
+        pytest.param("float[pyarrow]", marks=requires_pyarrow),
+        pytest.param("double[pyarrow]", marks=requires_pyarrow),
+    ],
+)
 def test_dataset_construct_weights(dtype):
     data = generate_dummy_pandas_frame()
     weights = pd.Series([3, 0.7, 1.5, 0.5, 0.1], dtype=dtype)
@@ -247,7 +271,7 @@ def test_dataset_construct_weights(dtype):
 # -------------------------------------------- GROUPS ------------------------------------------- #
 
 
-@pytest.mark.parametrize("dtype", [np.int32, np.int64])
+@pytest.mark.parametrize("dtype", [np.int32, np.int64, pytest.param("int64[pyarrow]", marks=requires_pyarrow)])
 def test_dataset_construct_groups(dtype):
     data = generate_dummy_pandas_frame()
     groups = pd.Series([2, 3], dtype=dtype)
@@ -263,7 +287,7 @@ def test_dataset_construct_groups(dtype):
 # ------------------------------------------ POSITION ------------------------------------------- #
 
 
-@pytest.mark.parametrize("dtype", [np.int32, np.int64])
+@pytest.mark.parametrize("dtype", [np.int32, np.int64, pytest.param("int64[pyarrow]", marks=requires_pyarrow)])
 @pytest.mark.skipif(BuildInfo.has_cuda, reason="Positions in learning to rank is not supported in CUDA version yet")
 def test_dataset_construct_position(dtype):
     data = generate_dummy_pandas_frame()
@@ -294,7 +318,17 @@ def test_dataset_construct_position_with_duplicates_and_out_of_order(dtype):
 # ----------------------------------------- INIT SCORES ----------------------------------------- #
 
 
-@pytest.mark.parametrize("dtype", [np.int32, np.int64, np.float32, np.float64])
+@pytest.mark.parametrize(
+    "dtype",
+    [
+        np.int32,
+        np.int64,
+        np.float32,
+        np.float64,
+        pytest.param("int64[pyarrow]", marks=requires_pyarrow),
+        pytest.param("double[pyarrow]", marks=requires_pyarrow),
+    ],
+)
 def test_dataset_construct_init_scores_array(dtype):
     data = generate_dummy_pandas_frame()
     init_scores = pd.Series([0, 1, 2, 3, 3], dtype=dtype)
@@ -306,7 +340,8 @@ def test_dataset_construct_init_scores_array(dtype):
     np_assert_array_equal(expected, dataset.get_field("init_score"), strict=True)
 
 
-def test_dataset_construct_init_scores_dataframe():
+@pytest.mark.parametrize("dtype", [np.float64, pytest.param("double[pyarrow]", marks=requires_pyarrow)])
+def test_dataset_construct_init_scores_dataframe(dtype):
     data = generate_dummy_pandas_frame()
     init_scores = pd.DataFrame(
         {
@@ -314,7 +349,7 @@ def test_dataset_construct_init_scores_dataframe():
             "b": generate_random_pandas_series(num_datapoints=5, seed=2, generate_nulls=False),
             "c": generate_random_pandas_series(num_datapoints=5, seed=3, generate_nulls=False),
         }
-    )
+    ).astype(dtype)
     dataset = lgb.Dataset(data, init_score=init_scores, params=dummy_dataset_params())
     dataset.construct()
 
@@ -699,6 +734,13 @@ def test_dataset_and_predict_use_float32_matrix(rng):
         (pd.Float64Dtype(), [1.0, 2.0, 3.0]),
         (pd.BooleanDtype(), [True, False, True]),
         (pd.SparseDtype(), [1.0, 2.0, 3.0]),
+        pytest.param("int8[pyarrow]", [1, 2, 3], marks=requires_pyarrow),
+        pytest.param("int64[pyarrow]", [1, 2, 3], marks=requires_pyarrow),
+        pytest.param("uint8[pyarrow]", [1, 2, 3], marks=requires_pyarrow),
+        pytest.param("uint64[pyarrow]", [1, 2, 3], marks=requires_pyarrow),
+        pytest.param("float[pyarrow]", [1.0, 2.0, 3.0], marks=requires_pyarrow),
+        pytest.param("double[pyarrow]", [1.0, 2.0, 3.0], marks=requires_pyarrow),
+        pytest.param("bool[pyarrow]", [True, False, True], marks=requires_pyarrow),
         # Categorical dtypes are supported, but tested separately
     ],
 )
@@ -729,6 +771,10 @@ def test_pandas_supported_dtypes(tmp_path, dtype, values):
         (pd.DatetimeTZDtype(tz=ZoneInfo("UTC")), ["2020-01-01", "2020-01-02", "2020-01-03"]),
         (pd.PeriodDtype(freq="Y"), [pd.Period("2024"), pd.Period("2025"), pd.Period("2026")]),
         (pd.IntervalDtype(subtype="int64"), [pd.Interval(0, 1), pd.Interval(1, 2), pd.Interval(2, 3)]),
+        # the Arrow reader in src/arrow/array.hpp doesn't support float16
+        pytest.param("halffloat[pyarrow]", np.array([1.0, 2.0, 3.0], dtype=np.float16), marks=requires_pyarrow),
+        pytest.param("duration[s][pyarrow]", [1, 2, 3], marks=requires_pyarrow),
+        pytest.param("large_string[pyarrow]", ["a", "b", "c"], marks=requires_pyarrow),
     ],
 )
 def test_pandas_unsupported_dtypes(dtype, values):
