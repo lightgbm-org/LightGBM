@@ -287,7 +287,7 @@ def test_dataset_construct_groups(dtype):
 # ------------------------------------------ POSITION ------------------------------------------- #
 
 
-@pytest.mark.parametrize("dtype", [np.int32, np.int64])
+@pytest.mark.parametrize("dtype", [np.int32, np.int64, pytest.param("int64[pyarrow]", marks=requires_pyarrow)])
 @pytest.mark.skipif(BuildInfo.has_cuda, reason="Positions in learning to rank is not supported in CUDA version yet")
 def test_dataset_construct_position(dtype):
     data = generate_dummy_pandas_frame()
@@ -340,7 +340,8 @@ def test_dataset_construct_init_scores_array(dtype):
     np_assert_array_equal(expected, dataset.get_field("init_score"), strict=True)
 
 
-def test_dataset_construct_init_scores_dataframe():
+@pytest.mark.parametrize("dtype", [np.float64, pytest.param("double[pyarrow]", marks=requires_pyarrow)])
+def test_dataset_construct_init_scores_dataframe(dtype):
     data = generate_dummy_pandas_frame()
     init_scores = pd.DataFrame(
         {
@@ -348,7 +349,7 @@ def test_dataset_construct_init_scores_dataframe():
             "b": generate_random_pandas_series(num_datapoints=5, seed=2, generate_nulls=False),
             "c": generate_random_pandas_series(num_datapoints=5, seed=3, generate_nulls=False),
         }
-    )
+    ).astype(dtype)
     dataset = lgb.Dataset(data, init_score=init_scores, params=dummy_dataset_params())
     dataset.construct()
 
