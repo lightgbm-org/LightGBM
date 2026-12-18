@@ -453,17 +453,27 @@ def test_add_features_from_different_sources(rng):
         [X[: n_row // 2, :], X[n_row // 2 :, :]], feature_name=names, free_raw_data=False
     ).construct()
     immergeable_dds = [seq_ds, npy_list_ds]
+    raw_data_warning = "^Cannot add features from "
+    categorical_warning = r"^Resetting categorical features\."
     for x_1 in xxs:
         # test that method works even with free_raw_data=True
         d1 = lgb.Dataset(x_1, feature_name=names, free_raw_data=True).construct()
         d2 = lgb.Dataset(x_1, feature_name=names, free_raw_data=True).construct()
-        d1.add_features_from(d2)
+        with (
+            pytest.warns(UserWarning, match=categorical_warning),
+            pytest.warns(UserWarning, match=raw_data_warning),
+        ):
+            d1.add_features_from(d2)
         assert d1.data is None
 
         # test that method works but sets raw data to None in case of immergeable data types
         d1 = lgb.Dataset(x_1, feature_name=names, free_raw_data=False).construct()
         for d2 in immergeable_dds:
-            d1.add_features_from(d2)
+            with (
+                pytest.warns(UserWarning, match=categorical_warning),
+                pytest.warns(UserWarning, match=raw_data_warning),
+            ):
+                d1.add_features_from(d2)
             assert d1.data is None
 
         # test that method works for different data types
@@ -472,7 +482,8 @@ def test_add_features_from_different_sources(rng):
         for idx, x_2 in enumerate(xxs, 2):
             original_type = type(d1.get_data())
             d2 = lgb.Dataset(x_2, feature_name=names, free_raw_data=False).construct()
-            d1.add_features_from(d2)
+            with pytest.warns(UserWarning, match=categorical_warning):
+                d1.add_features_from(d2)
             assert isinstance(d1.get_data(), original_type)
             assert d1.get_data().shape == (n_row, n_col * idx)
             res_feature_names += [f"D{idx}_{name}" for name in names]
