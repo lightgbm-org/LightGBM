@@ -751,7 +751,6 @@ def _check_for_bad_narwhals_dtypes(data: nw.DataFrame, *, name: str, allow_categ
     bad_types = {col: dtype for col, dtype in nw_schema.items() if not isinstance(dtype, allowed_dtypes)}
     if data.implementation.is_pandas():
         for col, pandas_dtype in zip(data.columns, data.to_native().dtypes, strict=True):
-            nw_dtype = nw_schema[col]
             if isinstance(pandas_dtype, pd_SparseDtype) and _is_allowed_numpy_dtype(pandas_dtype.type):
                 # SparseDtype is supported in the NumPy path (see `_use_numpy_for_pandas`), but narwhals can't infer it
                 # (https://github.com/narwhals-dev/narwhals/issues/3722)
@@ -761,7 +760,7 @@ def _check_for_bad_narwhals_dtypes(data: nw.DataFrame, *, name: str, allow_categ
                 bad_types.pop(col, None)
             elif (
                 allow_categorical
-                and isinstance(nw_dtype, (nw.Categorical, nw.Enum))
+                and isinstance(nw_schema[col], (nw.Categorical, nw.Enum))
                 and not isinstance(pandas_dtype, pd_CategoricalDtype)
             ):
                 # narwhals' `cat` namespace only works on pandas CategoricalDtype, not on Arrow dictionaries
