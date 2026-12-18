@@ -421,6 +421,22 @@ Learning Control Parameters
 
    -  *New in version 4.6.0*
 
+-  ``oob_prediction`` :raw-html:`<a id="oob_prediction" title="Permalink to this parameter" href="#oob_prediction">&#x1F517;&#xFE0E;</a>`, default = ``false``, type = bool
+
+   -  whether to compute out-of-bag (OOB) predictions during training
+
+   -  used only with ``boosting=rf``, ``bagging_freq > 0`` and ``bagging_fraction < 1.0``
+
+   -  the OOB prediction of a row is the average of the outputs of the trees that did not have the row in their bag, ``NaN`` if every tree had it
+
+   -  retrieve it with ``Booster.oob_predict()`` in the process that trained the model (use ``keep_training_booster=True`` with ``lightgbm.train()``)
+
+   -  **Note**: not supported with ``data_sample_strategy=goss``, ``bagging_by_query=true`` or ``device_type=cuda``
+
+   -  **Note**: needs ``num_data * num_class`` additional ``double`` values and ``num_data`` additional ``int`` values of memory
+
+   -  *New in version 4.8.0*
+
 -  ``feature_fraction`` :raw-html:`<a id="feature_fraction" title="Permalink to this parameter" href="#feature_fraction">&#x1F517;&#xFE0E;</a>`, default = ``1.0``, type = double, aliases: ``sub_feature``, ``colsample_bytree``, constraints: ``0.0 < feature_fraction <= 1.0``
 
    -  LightGBM will randomly select a subset of features on each iteration (tree) if ``feature_fraction`` is smaller than ``1.0``. For example, if you set it to ``0.8``, LightGBM will select 80% of features before training each tree

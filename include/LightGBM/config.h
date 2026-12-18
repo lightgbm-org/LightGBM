@@ -365,6 +365,15 @@ struct Config {
   // desc = *New in version 4.6.0*
   bool bagging_by_query = false;
 
+  // desc = whether to compute out-of-bag (OOB) predictions during training
+  // desc = used only with ``boosting=rf``, ``bagging_freq > 0`` and ``bagging_fraction < 1.0``
+  // desc = the OOB prediction of a row is the average of the outputs of the trees that did not have the row in their bag, ``NaN`` if every tree had it
+  // desc = retrieve it with ``Booster.oob_predict()`` in the process that trained the model (use ``keep_training_booster=True`` with ``lightgbm.train()``)
+  // desc = **Note**: not supported with ``data_sample_strategy=goss``, ``bagging_by_query=true`` or ``device_type=cuda``
+  // desc = **Note**: needs ``num_data * num_class`` additional ``double`` values and ``num_data`` additional ``int`` values of memory
+  // desc = *New in version 4.8.0*
+  bool oob_prediction = false;
+
   // alias = sub_feature, colsample_bytree
   // check = >0.0
   // check = <=1.0
