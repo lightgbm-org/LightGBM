@@ -2564,7 +2564,7 @@ def test_classifier_eval_X_eval_y_encodes_labels(classes, pass_as_tuples, rng):
         np.testing.assert_array_equal(forwarded_eval_y, expected_eval_y)
 
 
-def _collect_split_gains(booster):
+def _collect_split_gains(model):
     gains = []
 
     def walk(node):
@@ -2573,7 +2573,7 @@ def _collect_split_gains(booster):
             walk(node["left_child"])
             walk(node["right_child"])
 
-    for tree in booster.dump_model()["tree_info"]:
+    for tree in model.booster_.dump_model()["tree_info"]:
         walk(tree["tree_structure"])
     return gains
 
@@ -2590,15 +2590,17 @@ def test_min_split_gain_parameter():
         "verbosity": -1,
     }
 
-    baseline = lgb.LGBMRegressor(min_split_gain=0.0, **params).fit(X, y)
-    baseline_gains = _collect_split_gains(baseline.booster_)
+    baseline_model = lgb.LGBMRegressor(min_split_gain=0.0, **params).fit(X, y)
+    baseline_gains = _collect_split_gains(baseline_model)
     assert len(baseline_gains) > 10
 
     threshold = min(baseline_gains) * 1.01
-    constrained = lgb.LGBMRegressor(min_split_gain=threshold, **params).fit(X, y)
-    constrained_gains = _collect_split_gains(constrained.booster_)
+    constrained_model = lgb.LGBMRegressor(min_split_gain=threshold, **params).fit(X, y)
+    constrained_gains = _collect_split_gains(constrained_model)
     assert len(constrained_gains) > 0
     assert min(constrained_gains) > threshold
 
-    no_split = lgb.LGBMRegressor(min_split_gain=2 * max(baseline_gains), **params).fit(X, y)
-    assert _collect_split_gains(no_split.booster_) == []
+    no_split_model = lgb.LGBMRegressor(min_split_gain=2 * max(baseline_gains), **params).fit(X, y)
+    assert _collect_split_gains(no_split_model) == []
+    assert no_split_model.n_iter_ == 1
+    assert no_split_model.booster_.num_trees() == 1
