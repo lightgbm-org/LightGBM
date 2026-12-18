@@ -5,6 +5,7 @@ import re
 import signal
 import warnings
 from copy import deepcopy
+from importlib.util import find_spec
 from pathlib import Path
 
 import narwhals.stable.v2 as nw
@@ -446,6 +447,9 @@ def test_add_features_from_different_sources(rng):
     n_col = 5
     X = rng.uniform(size=(n_row, n_col))
     xxs = [X, sparse.csr_matrix(X), pd.DataFrame(X)]
+    # converting between DataFrame libraries requires pyarrow
+    if find_spec("pyarrow") is not None:
+        xxs += [nw.from_numpy(X, backend=b).to_native() for b in ("pyarrow", "polars") if find_spec(b) is not None]
     names = [f"col_{i}" for i in range(n_col)]
     seq = _create_sequence_from_ndarray(X, 1, 30)
     seq_ds = lgb.Dataset(seq, feature_name=names, free_raw_data=False).construct()

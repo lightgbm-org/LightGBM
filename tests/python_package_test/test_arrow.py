@@ -852,3 +852,53 @@ def test_arrow_unsupported_dtypes(dtype, values):
 
     with pytest.raises(ValueError, match="DataFrame dtypes must be int, float, bool, categorical or enum"):
         lgb.Dataset(df, label=y).construct()
+
+
+def test_add_features_from_keeps_arrow_table():
+    # https://github.com/lightgbm-org/LightGBM/issues/6891
+    table1 = pa.table({"a": pa.array([1, 2, 3], type=pa.int32()), "b": pa.array([0.1, 0.2, 0.3])})
+    table2 = pa.table({"a": pa.array([10, 20, 30], type=pa.int64()), "c": pa.array([True, False, True])})
+    ds1 = lgb.Dataset(table1, free_raw_data=False).construct()
+    ds2 = lgb.Dataset(table2, free_raw_data=False).construct()
+
+    ds1.add_features_from(ds2)
+
+    combined = ds1.get_data()
+    assert isinstance(combined, pa.Table)
+    assert combined.column_names == ds1.feature_name == ["a", "b", "D2_a", "c"]
+    expected = pa.table({"a": table1["a"], "b": table1["b"], "D2_a": table2["a"], "c": table2["c"]})
+    assert combined.equals(expected)
+
+
+def test_add_features_from_arrow_table_uses_feature_names_as_column_names():
+    ds1 = lgb.Dataset(
+        pa.table({"a": [1.0, 2.0, 3.0], "b": [4.0, 5.0, 6.0]}), feature_name=["x", "y"], free_raw_data=False
+    )
+    ds2 = lgb.Dataset(pa.table({"a": [7.0, 8.0, 9.0]}), free_raw_data=False)
+
+    ds1.construct().add_features_from(ds2.construct())
+
+    assert ds1.get_data().column_names == ds1.feature_name == ["x", "y", "a"]
+
+
+def test_add_features_from_arrow_table_to_polars_keeps_dtypes():
+    pl = pytest.importorskip("polars")
+    ds1 = lgb.Dataset(pl.DataFrame({"a": pl.Series([1, 2, 3], dtype=pl.Int32)}), free_raw_data=False)
+    ds2 = lgb.Dataset(
+        pa.table({"b": pa.array([True, False, True]), "c": pa.array([4, 5, 6], type=pa.int32())}), free_raw_data=False
+    )
+
+    ds1.construct().add_features_from(ds2.construct())
+
+    combined = ds1.get_data()
+    assert isinstance(combined, pl.DataFrame)
+    assert combined.schema == {"a": pl.Int32, "b": pl.Boolean, "c": pl.Int32}
+
+
+def test_add_features_from_pandas_with_non_default_index_to_arrow_table():
+    df = pd.DataFrame({"b": [4.0, 5.0, 6.0]}, index=[2, 0, 1])
+    ds1 = lgb.Dataset(pa.table({"a": [1.0, 2.0, 3.0]}), free_raw_data=False)
+
+    ds1.construct().add_features_from(lgb.Dataset(df, free_raw_data=False).construct())
+
+    assert ds1.get_data().equals(pa.table({"a": [1.0, 2.0, 3.0], "b": [4.0, 5.0, 6.0]}))

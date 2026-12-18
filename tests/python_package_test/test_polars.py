@@ -746,3 +746,20 @@ def test_polars_unsupported_dtypes(dtype, values):
 
     with pytest.raises(ValueError, match="DataFrame dtypes must be int, float, bool, categorical or enum"):
         lgb.Dataset(df, label=y).construct()
+
+
+@pytest.mark.parametrize("swap", [False, True])
+def test_add_features_from_other_dataframe_library_without_pyarrow_frees_raw_data(swap):
+    pd = pytest.importorskip("pandas")
+    frames = [pl.DataFrame({"a": [1.0, 2.0, 3.0]}), pd.DataFrame({"b": [4.0, 5.0, 6.0]})]
+    if swap:
+        frames.reverse()
+    ds1, ds2 = (lgb.Dataset(frame, free_raw_data=False).construct() for frame in frames)
+
+    with (
+        mock.patch.object(lgb.basic, "_pyarrow_installed", return_value=False),
+        pytest.warns(UserWarning, match="Freeing raw data"),
+    ):
+        ds1.add_features_from(ds2)
+
+    assert ds1.data is None
