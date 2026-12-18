@@ -8,7 +8,7 @@ import pytest
 
 import lightgbm as lgb
 
-from .utils import assert_datasets_equal, np_assert_array_equal
+from .utils import BuildInfo, assert_datasets_equal, np_assert_array_equal
 
 pd = pytest.importorskip("pandas")
 
@@ -133,7 +133,11 @@ def test_dataset_construct_fields_fuzzy():
     weights = generate_random_pandas_series(num_datapoints=1000, seed=42, generate_nulls=False)
     init_scores = generate_random_pandas_series(num_datapoints=1000, seed=44, generate_nulls=False)
     groups = np.array([300, 400, 50, 250], dtype=np.int32)
-    positions = np.random.default_rng(45).integers(0, 10, size=1000, dtype=np.int32)
+    # positions in learning to rank are not supported in the CUDA version yet
+    if BuildInfo.has_cuda:
+        positions = None
+    else:
+        positions = np.random.default_rng(45).integers(0, 10, size=1000, dtype=np.int32)
 
     pandas_dataset = lgb.Dataset(
         df,
@@ -155,7 +159,10 @@ def test_dataset_construct_fields_fuzzy():
     )
     numpy_dataset.construct()
 
-    for field in ("label", "weight", "group", "init_score", "position"):
+    fields = ["label", "weight", "group", "init_score"]
+    if not BuildInfo.has_cuda:
+        fields.append("position")
+    for field in fields:
         np_assert_array_equal(pandas_dataset.get_field(field), numpy_dataset.get_field(field), strict=True)
 
 
@@ -218,6 +225,7 @@ def test_dataset_construct_groups(dtype):
 
 
 @pytest.mark.parametrize("dtype", [np.int32, np.int64])
+@pytest.mark.skipif(BuildInfo.has_cuda, reason="Positions in learning to rank is not supported in CUDA version yet")
 def test_dataset_construct_position(dtype):
     data = generate_dummy_pandas_frame()
     positions = pd.Series([0, 1, 2, 3, 4], dtype=dtype)
@@ -230,6 +238,7 @@ def test_dataset_construct_position(dtype):
 
 
 @pytest.mark.parametrize("dtype", [np.int32, np.int64])
+@pytest.mark.skipif(BuildInfo.has_cuda, reason="Positions in learning to rank is not supported in CUDA version yet")
 def test_dataset_construct_position_with_duplicates_and_out_of_order(dtype):
     data = generate_dummy_pandas_frame()
     positions = pd.Series([15, 15, 8, 27, 15], dtype=dtype)
