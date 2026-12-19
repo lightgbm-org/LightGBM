@@ -163,11 +163,12 @@ def train(
         Filename of LightGBM model or Booster instance used for continue training.
     keep_training_booster : bool, optional (default=False)
         Whether the returned Booster will be used to keep training.
-        If False, the returned value will be converted into _InnerPredictor before returning.
-        This means you won't be able to use ``eval``, ``eval_train`` or ``eval_valid`` methods of the returned Booster.
-        When your model is very large and cause the memory error,
+        If False, the returned Booster is reloaded from its own model string and its training data are freed
+        before returning. It can still predict and be saved, and it can be passed as ``init_model`` to a new
+        ``train()`` call to continue training, but its ``update``, ``eval`` and ``eval_train`` methods won't work,
+        and ``eval_valid`` returns no results.
+        When your model is very large and causes a memory error,
         you can try to set this param to ``True`` to avoid the model conversion performed during the internal call of ``model_to_string``.
-        You can still use _InnerPredictor as ``init_model`` for future continue training.
     callbacks : list of callable, or None, optional (default=None)
         List of callback functions that are applied at each iteration.
         See Callbacks in Python API for more information.
