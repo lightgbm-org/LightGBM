@@ -839,6 +839,16 @@ def _train(
         kwargs["eval_at"] = eval_at
 
     master_worker = next(iter(worker_map))
+    if eval_set:
+        # Prefer the worker holding the first training partition: it also gets
+        # the first chunk of every eval set, so the returned model's
+        # evals_result_ includes custom eval metrics, which run only on workers
+        # that have eval rows.
+        first_part_key = parts[0].key
+        for worker, worker_parts in worker_map.items():
+            if any(part.key == first_part_key for part in worker_parts):
+                master_worker = worker
+                break
     worker_ncores = client.ncores()
 
     # resolve aliases for network parameters and pop the result off params.
