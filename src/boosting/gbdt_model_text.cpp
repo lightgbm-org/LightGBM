@@ -471,6 +471,16 @@ bool GBDT::LoadModelFromString(const char* buffer, size_t len) {
     num_tree_per_iteration_ = num_class_;
   }
 
+  if (num_class_ < 1) {
+    Log::Fatal("malformed model file: num_class must be greater than 0 (even for non-classification models)");
+  }
+  if (num_tree_per_iteration_ < 1) {
+    Log::Fatal("malformed model file: num_tree_per_iteration must be greater than 0");
+  }
+  if (num_tree_per_iteration_ != num_class_) {
+    Log::Fatal("malformed model file: num_tree_per_iteration and num_class must be identical.");
+  }
+
   // get index of label
   if (key_vals.count("label_index")) {
     Common::Atoi(key_vals["label_index"].c_str(), &label_idx_);
@@ -574,6 +584,13 @@ bool GBDT::LoadModelFromString(const char* buffer, size_t len) {
     }
     OMP_THROW_EX();
   }
+
+  if (models_.size() % num_tree_per_iteration_ != 0) {
+    Log::Fatal("malformed model file: number of trees (%d) not evenly divisible by num_tree_per_iteration (%d)",
+    models_.size(),
+    num_tree_per_iteration_);
+  }
+
   num_iteration_for_pred_ = static_cast<int>(models_.size()) / num_tree_per_iteration_;
   num_init_iteration_ = num_iteration_for_pred_;
   iter_ = 0;
