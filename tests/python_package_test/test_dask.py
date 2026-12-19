@@ -238,6 +238,12 @@ def _constant_metric(y_true, y_pred):
     return metric_name, value, maximize
 
 
+def _mean_label_metric_rejecting_empty(y_true, y_pred):
+    if len(y_true) == 0:
+        raise RuntimeError("custom metric received an empty eval set")
+    return "mean_label", float(np.mean(y_true)), False
+
+
 def _objective_least_squares(y_true, y_pred):
     grad = y_pred - y_true
     hess = np.ones(len(y_true))
@@ -1649,6 +1655,34 @@ def test_eval_set_with_custom_eval_metric(task, cluster):
             assert len(evals_result[eval_name][metric]) == fit_trees
 
         np.testing.assert_allclose(evals_result[eval_name]["constant_metric"], 0.708)
+
+
+def test_custom_metric_not_called_on_empty_eval_worker(cluster2):
+    """Workers with no eval rows must not call a Python custom eval metric."""
+    rng = np.random.RandomState(42)
+    n = 200
+    X = rng.rand(n, 5).astype(np.float32)
+    y = (rng.rand(n) > 0.5).astype(np.float32)
+
+    with Client(cluster2) as client:
+        dX = da.from_array(X, chunks=(100, 5))
+        dy = da.from_array(y, chunks=(100,))
+        # Eval data is a single chunk, so one worker gets all of it and the
+        # other gets an empty placeholder.
+        dX_eval = da.from_array(X, chunks=(n, 5))
+        dy_eval = da.from_array(y, chunks=(n,))
+
+        dask_model = lgb.DaskLGBMClassifier(
+            client=client,
+            n_estimators=2,
+            num_leaves=3,
+            min_child_samples=1,
+            time_out=5,
+            verbosity=-1,
+        )
+        dask_model.fit(dX, dy, eval_set=[(dX_eval, dy_eval)], eval_metric=_mean_label_metric_rejecting_empty)
+
+        np.testing.assert_allclose(dask_model.evals_result_["valid_0"]["mean_label"], np.mean(y))
 
 
 @pytest.mark.parametrize("task", tasks)

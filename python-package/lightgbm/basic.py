@@ -5496,6 +5496,12 @@ class Booster:
                 cur_data = self.train_set
             else:
                 cur_data = self.valid_sets[data_idx - 1]
+            # Custom evaluation functions get no rows to score on a zero-row
+            # dataset (e.g. a Dask worker whose eval placeholder is empty), so
+            # skip them. Built-in metrics above still run and stay balanced
+            # across workers.
+            if cur_data.num_data() == 0:
+                return ret
             for eval_function in feval:
                 if eval_function is None:
                     continue
