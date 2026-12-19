@@ -17,7 +17,7 @@ from .utils import find_random_open_port
 def executable(pytestconfig) -> str:
     """Returns the path to the lightgbm executable."""
     cli_path = pytestconfig.getoption("execfile")
-    if not Path(cli_path).exists():
+    if not Path(cli_path).is_file():
         pytest.skip(f"could not find LightGBM CLI at path '{cli_path}'")
     return cli_path
 
