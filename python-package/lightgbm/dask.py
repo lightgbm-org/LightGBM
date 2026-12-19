@@ -191,103 +191,6 @@ def _slice_empty(data: _DaskPart) -> _DaskPart:
     return data[:0]
 
 
-# Built-in metrics whose per-worker values are aggregated across workers when
-# num_machines > 1. Additive metrics use GlobalSyncUpBySum (sum_loss/sum_weights pattern).
-# Ordering-dependent metrics (auc, average_precision, auc_mu) use Allgather to collect all
-# (label, score, weight) data before computing the metric globally. Query-based metrics
-# (ndcg, map) sync per-query weighted values via GlobalSyncUpBySum since queries are never
-# split across workers. Custom Python eval functions compute per-worker only.
-_AGGREGATED_DISTRIBUTED_EVAL_METRICS = {
-    "auc",
-    "auc_mu",
-    "average_precision",
-    "binary_error",
-    "binary_logloss",
-    "cross_entropy",
-    "cross_entropy_lambda",
-    "fair",
-    "gamma",
-    "huber",
-    "kullback_leibler",
-    "l1",
-    "l2",
-    "map",
-    "mape",
-    "multiclass",
-    "multiclassova",
-    "multi_error",
-    "multi_logloss",
-    "ndcg",
-    "poisson",
-    "quantile",
-    "regression",
-    "regression_l1",
-    "r2",
-    "rmse",
-    "tweedie",
-}
-
-
-def _eval_metrics_are_distributed_aggregated(
-    params: Dict[str, Any],
-    eval_metric: Optional[_LGBM_ScikitEvalMetricType],
-    model_factory: Type[LGBMModel],
-    eval_group: Optional[List[_DaskVectorLike]],
-) -> bool:
-    """Return True if every eval metric this fit will report is in the distributed-aggregation set.
-
-    The C++ side aggregates these across workers. Custom Python eval metrics → False.
-    """
-
-    def _collect(value: Any) -> List[str]:
-        if value is None:
-            return []
-        if callable(value):
-            return ["__custom__"]
-        if isinstance(value, str):
-            return [value]
-        if isinstance(value, list):
-            out: List[str] = []
-            for v in value:
-                if callable(v):
-                    out.append("__custom__")
-                elif isinstance(v, str):
-                    out.append(v)
-            return out
-        return []
-
-    metric_names = _collect(eval_metric)
-    param_metric = next((params[p] for p in _ConfigAliases.get("metric") if p in params), None)
-    if param_metric is None:
-        objective = params.get("objective")
-        if isinstance(objective, str):
-            metric_names.append(objective)
-        elif issubclass(model_factory, LGBMRegressor):
-            metric_names.append("l2")
-        elif issubclass(model_factory, LGBMClassifier):
-            metric_names.append("binary_logloss")
-        elif issubclass(model_factory, LGBMRanker):
-            metric_names.append("ndcg")
-    else:
-        metric_names.extend(_collect(param_metric))
-
-    no_metric_sentinels = {"", "na", "none", "null"}
-    metric_names = [m for m in metric_names if not (isinstance(m, str) and m.lower() in no_metric_sentinels)]
-    if not metric_names:
-        return False
-
-    def _supported(metric: str) -> bool:
-        m = metric.lower()
-        return (
-            m in _AGGREGATED_DISTRIBUTED_EVAL_METRICS
-            or m.startswith("multi_error@")
-            or m.startswith("ndcg@")
-            or m.startswith("map@")
-        )
-
-    return all(m != "__custom__" and _supported(m) for m in metric_names)
-
-
 def _pad_eval_names(
     *,
     lgbm_model: LGBMModel,
@@ -714,8 +617,6 @@ def _train(
 
     params = deepcopy(params)
 
-    is_ranker = issubclass(model_factory, LGBMRanker)
-
     # capture whether local_listen_port or its aliases were provided
     listen_port_in_params = any(alias in params for alias in _ConfigAliases.get("local_listen_port"))
 
@@ -783,13 +684,6 @@ def _train(
     if eval_set:
         required_eval_names = eval_names or [f"valid_{i}" for i in range(len(eval_set))]
 
-    eval_metrics_are_distributed_aggregated = bool(eval_set) and _eval_metrics_are_distributed_aggregated(
-        params=params,
-        eval_metric=eval_metric,
-        model_factory=model_factory,
-        eval_group=eval_group,
-    )
-
     # evals_set will to be re-constructed into smaller lists of (X, y) tuples, where
     # X and y are each delayed sub-lists of original eval dask Collections.
     if eval_set:
@@ -838,9 +732,10 @@ def _train(
                         eval_sets[parts_idx][-1][0].append(x_e)  # type: ignore[index, union-attr]
                         eval_sets[parts_idx][-1][1].append(y_e)  # type: ignore[index, union-attr]
 
-                if eval_metrics_are_distributed_aggregated or not is_ranker:
-                    for parts_idx in range(min(n_largest_eval_parts, n_parts), n_parts):
-                        eval_sets[parts_idx].append(([None], [None]))
+                # Pad workers with no eval partition so every worker builds the same
+                # eval metrics and participates in their distributed collectives.
+                for parts_idx in range(min(n_largest_eval_parts, n_parts), n_parts):
+                    eval_sets[parts_idx].append(([None], [None]))
 
             if eval_sample_weight:
                 if eval_sample_weight[i] is sample_weight:

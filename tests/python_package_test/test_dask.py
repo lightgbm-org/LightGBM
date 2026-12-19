@@ -1529,6 +1529,46 @@ def test_nonadditive_metrics_with_empty_eval_worker(
         _assert_reported_metric_matches_global_score(dask_model, metric_key, expected_score)
 
 
+@pytest.mark.parametrize("objective", ["lambdarank", None], ids=["explicit_objective", "default_objective"])
+def test_ranker_empty_eval_worker_with_explicit_objective(objective, cluster2):
+    """A ranker with an explicit objective must pad empty workers' eval sets.
+
+    The empty worker has to build the same NDCG metric so its collective
+    synchronization stays balanced; otherwise fit fails with a socket error.
+    """
+    rng = np.random.RandomState(42)
+    n_queries, per_query = 10, 20
+    n = n_queries * per_query
+    groups = np.array([per_query] * n_queries, dtype=np.int32)
+    X = rng.rand(n, 5).astype(np.float32)
+    y = rng.randint(0, 4, size=n).astype(np.float32)
+
+    with Client(cluster2) as client:
+        dX = da.from_array(X, chunks=(n // 2, 5))
+        dy = da.from_array(y, chunks=(n // 2,))
+        dg = da.from_array(groups, chunks=(n_queries // 2,))
+        # Eval data is a single chunk, so one worker gets all of it and the
+        # other gets an empty placeholder.
+        dX_eval = da.from_array(X, chunks=(n, 5))
+        dy_eval = da.from_array(y, chunks=(n,))
+        dg_eval = da.from_array(groups, chunks=(n_queries,))
+
+        params = {
+            **_dask_metric_model_params(),
+            "n_estimators": 3,
+            "num_leaves": 3,
+            "min_child_samples": 1,
+            "eval_at": (1,),
+        }
+        if objective is not None:
+            params["objective"] = objective
+
+        dask_model = lgb.DaskLGBMRanker(client=client, **params)
+        dask_model.fit(dX, dy, group=dg, eval_set=[(dX_eval, dy_eval)], eval_group=[dg_eval])
+
+        assert "ndcg@1" in dask_model.evals_result_["valid_0"]
+
+
 def test_eval_set_cross_entropy_with_weights_and_empty_participant(cluster):
     X_train, X_valid, y_train, y_valid = _continuous_label_data()
     # Force validation chunks to have distinct local metrics while keeping labels in (0, 1)
