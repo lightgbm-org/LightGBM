@@ -15,12 +15,9 @@ We prefer all communications to be in English.
 
 Reports should include the following:
 
-* reproducible example showing how the vulnerability can be exploited (including which inputs the attack must control)
+* reproducible example showing how the vulnerability can be exploited (including which inputs the attacker must control)
 * statement about the impact (including affected versions)
-
-And we'd appreciate if they also include:
-
-* statement about whether you are interested in implementing the fix yourself
+* statement about whether you are interested in implementing a fix yourself
 
 ## Disclosure Policy
 
