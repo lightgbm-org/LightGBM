@@ -7,6 +7,7 @@ import warnings
 from copy import deepcopy
 from pathlib import Path
 
+import narwhals.stable.v2 as nw
 import numpy as np
 import pytest
 from scipy import sparse
@@ -452,17 +453,21 @@ def test_add_features_from_different_sources(rng):
         [X[: n_row // 2, :], X[n_row // 2 :, :]], feature_name=names, free_raw_data=False
     ).construct()
     immergeable_dds = [seq_ds, npy_list_ds]
+    categorical_warning = r"^Resetting categorical features\."
+    unavailable_data_warnings = f"^Cannot add features from |{categorical_warning}"
     for x_1 in xxs:
         # test that method works even with free_raw_data=True
         d1 = lgb.Dataset(x_1, feature_name=names, free_raw_data=True).construct()
         d2 = lgb.Dataset(x_1, feature_name=names, free_raw_data=True).construct()
-        d1.add_features_from(d2)
+        with pytest.warns(UserWarning, match=unavailable_data_warnings):
+            d1.add_features_from(d2)
         assert d1.data is None
 
         # test that method works but sets raw data to None in case of immergeable data types
         d1 = lgb.Dataset(x_1, feature_name=names, free_raw_data=False).construct()
         for d2 in immergeable_dds:
-            d1.add_features_from(d2)
+            with pytest.warns(UserWarning, match=unavailable_data_warnings):
+                d1.add_features_from(d2)
             assert d1.data is None
 
         # test that method works for different data types
@@ -471,7 +476,8 @@ def test_add_features_from_different_sources(rng):
         for idx, x_2 in enumerate(xxs, 2):
             original_type = type(d1.get_data())
             d2 = lgb.Dataset(x_2, feature_name=names, free_raw_data=False).construct()
-            d1.add_features_from(d2)
+            with pytest.warns(UserWarning, match=categorical_warning):
+                d1.add_features_from(d2)
             assert isinstance(d1.get_data(), original_type)
             assert d1.get_data().shape == (n_row, n_col * idx)
             res_feature_names += [f"D{idx}_{name}" for name in names]
@@ -804,18 +810,12 @@ def test_list_to_1d_numpy(collection, dtype, rng):
     if collection.startswith("pd"):
         pd = pytest.importorskip("pandas")
         y = pd.Series(y)
-        if pd.api.types.is_object_dtype(y):
+        if pd.api.types.is_object_dtype(y) or pd.api.types.is_string_dtype(y):
+            ds = lgb.Dataset(np.zeros((len(y), 1)), params={"verbose": -1}).construct()
             with pytest.raises(
-                ValueError,
-                match=r"pandas dtypes must be int, float or bool\.\nFields with bad pandas dtypes: 0: object",
+                ValueError, match=r"label dtypes must be int, float or bool\.\nColumns with bad dtypes: 0: String"
             ):
-                lgb.basic._list_to_1d_numpy(data=y, dtype=np.float32, name=custom_name)
-            return
-        elif pd.api.types.is_string_dtype(y):
-            with pytest.raises(
-                ValueError, match=r"pandas dtypes must be int, float or bool\.\nFields with bad pandas dtypes: 0: str"
-            ):
-                lgb.basic._list_to_1d_numpy(data=y, dtype=np.float32, name=custom_name)
+                ds.set_label(y)
             return
 
     if isinstance(y, np.ndarray) and len(y.shape) == 2:
@@ -962,6 +962,23 @@ def test_categorical_code_conversion_doesnt_modify_original_data(feature_name, c
     np.testing.assert_equal(codes, data[:, 0])
 
 
+@pytest.mark.parametrize(
+    ("num_categories", "is_pandas", "expected_dtype"),
+    [
+        (1, False, nw.UInt8),
+        (256, False, nw.UInt8),
+        (257, False, nw.UInt16),
+        (65_536, False, nw.UInt16),
+        (65_537, False, nw.UInt32),
+        (1, True, nw.Float32),
+        (2**24, True, nw.Float32),
+        (2**24 + 1, True, nw.Float64),
+    ],
+)
+def test_categorical_code_dtype(num_categories, is_pandas, expected_dtype):
+    assert lgb.basic._categorical_code_dtype(num_categories, is_pandas=is_pandas) == expected_dtype
+
+
 def test_pandas_categorical_json_serialization_works(rng):
     # Some 'numpy' types aren't JSON-serializable by default, this checks
     # that having them in pandas_categorical doesn't cause issues for JSON
@@ -1004,6 +1021,28 @@ def test_pandas_categorical_json_serialization_works(rng):
         [False, True],
         [1, 2, 3],
     ]
+
+
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+@pytest.mark.parametrize("with_missing_values", [False, True])
+def test_dataframe_with_categorical_columns_keeps_float_dtype(dtype, with_missing_values, rng):
+    pd = pytest.importorskip("pandas")
+    X = rng.uniform(size=(10, 2)).astype(dtype)
+    df = pd.DataFrame(X, columns=["x1", "x2"])
+    df["cat"] = pd.Categorical(["a", "b", "c", "a", "b", "c", "a", "b", "c", "a"])
+    expected_codes = np.array([0, 1, 2, 0, 1, 2, 0, 1, 2, 0], dtype=dtype)
+    if with_missing_values:
+        df.loc[[1, 5], "cat"] = np.nan
+        expected_codes[[1, 5]] = np.nan
+    data, _, categorical_feature, _ = lgb.basic._data_from_narwhals(
+        data=df, feature_name="auto", categorical_feature="auto", pandas_categorical=None
+    )
+    built_data = lgb.basic._pandas_df_to_numpy(data)
+    # categorical columns (with or without missing values) must not upcast the whole matrix to float64
+    assert built_data.dtype == dtype
+    assert categorical_feature == ["cat"]
+    np.testing.assert_array_equal(built_data[:, :2], X)
+    np.testing.assert_array_equal(built_data[:, 2], expected_codes)
 
 
 @pytest.mark.parametrize("min_data_in_bin", [2, 10])
