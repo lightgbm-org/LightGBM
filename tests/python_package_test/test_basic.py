@@ -484,6 +484,44 @@ def test_add_features_from_different_sources(rng):
             assert d1.feature_name == res_feature_names
 
 
+@pytest.mark.parametrize(
+    "index",
+    [
+        [3, 1, 0, 2],
+        [10, 11, 12, 13],
+        [0, 0, 1, 1],
+        ["r1", "r2", "r3", "r4"],
+    ],
+)
+@pytest.mark.parametrize("other_source", ["numpy", "scipy_csr", "pandas_range", "pandas_different_index"])
+def test_add_features_from_pandas_non_default_index(index, other_source):
+    pd = pytest.importorskip("pandas")
+    df = pd.DataFrame({"a": [1.0, 2.0, 3.0, 4.0]}, index=index)
+    other_values = np.array([[10.0], [20.0], [30.0], [40.0]])
+    if other_source == "numpy":
+        other_raw = other_values
+    elif other_source == "scipy_csr":
+        other_raw = sparse.csr_matrix(other_values)
+    elif other_source == "pandas_range":
+        other_raw = pd.DataFrame({"b": other_values.ravel()})
+    else:
+        other_raw = pd.DataFrame({"b": other_values.ravel()}, index=[9, 8, 7, 6])
+
+    ds = lgb.Dataset(df, free_raw_data=False).construct()
+    other = lgb.Dataset(other_raw, free_raw_data=False).construct()
+
+    with pytest.warns(UserWarning, match=r"^Resetting categorical features\."):
+        ds.add_features_from(other)
+
+    merged_df = ds.get_data()
+    assert isinstance(merged_df, pd.DataFrame)
+    assert merged_df.shape == (4, 2)
+    assert merged_df.to_numpy().tolist() == [[1.0, 10.0], [2.0, 20.0], [3.0, 30.0], [4.0, 40.0]]
+    assert list(merged_df.index) == index
+    if isinstance(other_raw, pd.DataFrame):
+        assert list(other_raw.index) == ([0, 1, 2, 3] if other_source == "pandas_range" else [9, 8, 7, 6])
+
+
 def test_add_features_does_not_fail_if_initial_dataset_has_zero_informative_features(capsys, rng):
     arr_a = np.zeros((100, 1), dtype=np.float32)
     arr_b = rng.uniform(size=(100, 5))

@@ -3673,13 +3673,23 @@ class Dataset:
                         "Install pandas and restart your session."
                     )
                 if isinstance(other.data, np.ndarray):
-                    self.data = concat((self.data, pd_DataFrame(other.data)), axis=1, ignore_index=True)
+                    other_df = pd_DataFrame(other.data)
                 elif isinstance(other.data, scipy.sparse.spmatrix):
-                    self.data = concat((self.data, pd_DataFrame(other.data.toarray())), axis=1, ignore_index=True)
+                    other_df = pd_DataFrame(other.data.toarray())
                 elif isinstance(other.data, pd_DataFrame):
-                    self.data = concat((self.data, other.data), axis=1, ignore_index=True)
+                    other_df = other.data.reset_index(drop=True)
                 else:
+                    other_df = None
+                if other_df is None:
                     self.data = None
+                else:
+                    orig_index = self.data.index
+                    # Align positionally on RangeIndex; concat(ignore_index=True) only resets columns.
+                    self.data = concat(
+                        (self.data.reset_index(drop=True), other_df),
+                        axis=1,
+                        ignore_index=True,
+                    ).set_axis(orig_index, axis=0)
             else:
                 self.data = None
         if self.data is None:
