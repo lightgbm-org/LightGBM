@@ -1020,6 +1020,55 @@ def test_early_stopping_callback_can_be_reused_after_it_disabled_itself(disablin
     assert bst1.current_iteration() == 1
 
 
+def test_early_stopping_disabled_when_only_training_set_has_multiple_metrics():
+    X, y = make_synthetic_regression()
+    train_ds = lgb.Dataset(X, y)
+    params = {
+        "metric": ["l1", "l2"],
+        "min_data": 1,
+        "num_leaves": 2,
+        "objective": "regression",
+        "verbose": -1,
+    }
+    callback = lgb.early_stopping(1, verbose=False)
+
+    with pytest.warns(UserWarning, match="Only training set found, disabling early stopping."):
+        bst = lgb.train(
+            params,
+            train_ds,
+            num_boost_round=5,
+            valid_sets=[train_ds],
+            callbacks=[callback],
+        )
+
+    assert callback.enabled is False
+    assert bst.best_iteration == 0
+    assert bst.current_iteration() == 5
+
+
+@pytest.mark.parametrize("min_delta", [float("nan"), [float("nan")]])
+def test_early_stopping_rejects_nan_min_delta(min_delta):
+    X, y = make_synthetic_regression()
+    X_train, X_valid, y_train, y_valid = train_test_split(X, y, test_size=0.1, random_state=42)
+    train_ds = lgb.Dataset(X_train, y_train)
+    valid_ds = lgb.Dataset(X_valid, y_valid, reference=train_ds)
+    params = {
+        "metric": "l2",
+        "num_leaves": 5,
+        "objective": "regression",
+        "verbose": -1,
+    }
+
+    with pytest.raises(ValueError, match="min_delta must be non-negative"):
+        lgb.train(
+            params,
+            train_ds,
+            num_boost_round=5,
+            valid_sets=[valid_ds],
+            callbacks=[lgb.early_stopping(2, min_delta=min_delta, verbose=False)],
+        )
+
+
 @pytest.mark.parametrize("first_metric_only", [True, False])
 def test_early_stopping_via_global_params(first_metric_only):
     X, y = load_breast_cancer(return_X_y=True)

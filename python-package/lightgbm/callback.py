@@ -336,15 +336,17 @@ class _EarlyStoppingCallback:
             _log_warning("Early stopping is not available in dart mode")
             return
 
-        # get details of the first dataset
-        first_dataset_name = env.evaluation_result_list[0].dataset_name
+        # get details of the first metric
         first_metric_name = env.evaluation_result_list[0].metric_name
 
         # validation sets are guaranteed to not be identical to the training data in cv()
         if isinstance(env.model, Booster):
-            only_train_set = len(env.evaluation_result_list) == 1 and self._is_train_set(
-                dataset_name=first_dataset_name,
-                env=env,
+            only_train_set = all(
+                self._is_train_set(
+                    dataset_name=eval_ret.dataset_name,
+                    env=env,
+                )
+                for eval_ret in env.evaluation_result_list
             )
             if only_train_set:
                 self.enabled = False
@@ -376,7 +378,7 @@ class _EarlyStoppingCallback:
                     _log_info(f"Using only {self.min_delta[0]} as early stopping min_delta.")
                 deltas = self.min_delta * n_datasets
         else:
-            if self.min_delta < 0:
+            if not (self.min_delta >= 0):
                 raise ValueError("Early stopping min_delta must be non-negative.")
             if self.min_delta > 0 and n_metrics > 1 and not self.first_metric_only and self.verbose:
                 _log_info(f"Using {self.min_delta} as min_delta for all metrics.")
