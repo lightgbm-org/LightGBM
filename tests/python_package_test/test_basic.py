@@ -517,15 +517,23 @@ def test_add_features_from_dataframe(backend):
     }
 
 
-def test_add_features_from_pandas_aligns_rows_by_position():
+@pytest.mark.parametrize("index", [[2, 0, 1], [10, 11, 12], [1, 1, 0]])
+@pytest.mark.parametrize("other_type", ["numpy", "scipy", "pandas"])
+def test_add_features_from_pandas_aligns_rows_by_position(index, other_type):
     # https://github.com/lightgbm-org/LightGBM/issues/7594
     pd = pytest.importorskip("pandas")
-    ds = lgb.Dataset(pd.DataFrame({"a": [1.0, 2.0, 3.0]}, index=[2, 0, 1]), free_raw_data=False).construct()
-    other = lgb.Dataset(pd.DataFrame({"b": [4.0, 5.0, 6.0]}, index=[10, 11, 12]), free_raw_data=False).construct()
+    b = np.array([[4.0], [5.0], [6.0]])
+    other_data = {
+        "numpy": b,
+        "scipy": sparse.csr_matrix(b),
+        "pandas": pd.DataFrame(b, index=[7, 7, 5]),
+    }[other_type]
+    ds = lgb.Dataset(pd.DataFrame({"a": [1.0, 2.0, 3.0]}, index=index), free_raw_data=False).construct()
+    other = lgb.Dataset(other_data, feature_name=["b"], free_raw_data=False).construct()
 
     ds.add_features_from(other)
 
-    expected = pd.DataFrame({"a": [1.0, 2.0, 3.0], "b": [4.0, 5.0, 6.0]}, index=[2, 0, 1])
+    expected = pd.DataFrame({"a": [1.0, 2.0, 3.0], "b": [4.0, 5.0, 6.0]}, index=index)
     pd.testing.assert_frame_equal(ds.get_data(), expected)
 
 
