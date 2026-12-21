@@ -453,17 +453,21 @@ def test_add_features_from_different_sources(rng):
         [X[: n_row // 2, :], X[n_row // 2 :, :]], feature_name=names, free_raw_data=False
     ).construct()
     immergeable_dds = [seq_ds, npy_list_ds]
+    categorical_warning = r"^Resetting categorical features\."
+    unavailable_data_warnings = f"^Cannot add features from |{categorical_warning}"
     for x_1 in xxs:
         # test that method works even with free_raw_data=True
         d1 = lgb.Dataset(x_1, feature_name=names, free_raw_data=True).construct()
         d2 = lgb.Dataset(x_1, feature_name=names, free_raw_data=True).construct()
-        d1.add_features_from(d2)
+        with pytest.warns(UserWarning, match=unavailable_data_warnings):
+            d1.add_features_from(d2)
         assert d1.data is None
 
         # test that method works but sets raw data to None in case of immergeable data types
         d1 = lgb.Dataset(x_1, feature_name=names, free_raw_data=False).construct()
         for d2 in immergeable_dds:
-            d1.add_features_from(d2)
+            with pytest.warns(UserWarning, match=unavailable_data_warnings):
+                d1.add_features_from(d2)
             assert d1.data is None
 
         # test that method works for different data types
@@ -472,7 +476,8 @@ def test_add_features_from_different_sources(rng):
         for idx, x_2 in enumerate(xxs, 2):
             original_type = type(d1.get_data())
             d2 = lgb.Dataset(x_2, feature_name=names, free_raw_data=False).construct()
-            d1.add_features_from(d2)
+            with pytest.warns(UserWarning, match=categorical_warning):
+                d1.add_features_from(d2)
             assert isinstance(d1.get_data(), original_type)
             assert d1.get_data().shape == (n_row, n_col * idx)
             res_feature_names += [f"D{idx}_{name}" for name in names]
@@ -805,18 +810,12 @@ def test_list_to_1d_numpy(collection, dtype, rng):
     if collection.startswith("pd"):
         pd = pytest.importorskip("pandas")
         y = pd.Series(y)
-        if pd.api.types.is_object_dtype(y):
+        if pd.api.types.is_object_dtype(y) or pd.api.types.is_string_dtype(y):
+            ds = lgb.Dataset(np.zeros((len(y), 1)), params={"verbose": -1}).construct()
             with pytest.raises(
-                ValueError,
-                match=r"pandas dtypes must be int, float or bool\.\nFields with bad pandas dtypes: 0: object",
+                ValueError, match=r"label dtypes must be int, float or bool\.\nColumns with bad dtypes: 0: String"
             ):
-                lgb.basic._list_to_1d_numpy(data=y, dtype=np.float32, name=custom_name)
-            return
-        elif pd.api.types.is_string_dtype(y):
-            with pytest.raises(
-                ValueError, match=r"pandas dtypes must be int, float or bool\.\nFields with bad pandas dtypes: 0: str"
-            ):
-                lgb.basic._list_to_1d_numpy(data=y, dtype=np.float32, name=custom_name)
+                ds.set_label(y)
             return
 
     if isinstance(y, np.ndarray) and len(y.shape) == 2:

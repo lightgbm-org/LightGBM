@@ -9,7 +9,7 @@ import pytest
 
 import lightgbm as lgb
 
-from .utils import assert_datasets_equal, np_assert_array_equal
+from .utils import BuildInfo, assert_datasets_equal, np_assert_array_equal
 
 pa = pytest.importorskip("pyarrow")
 
@@ -184,7 +184,13 @@ def test_dataset_construct_fields_fuzzy():
     arrow_weights = generate_random_arrow_array(num_datapoints=1000, seed=42, generate_nulls=False)
     arrow_init_scores = generate_random_arrow_array(num_datapoints=1000, seed=44, generate_nulls=False)
     arrow_groups = pa.chunked_array([[300, 400, 50], [250]], type=pa.int32())
-    arrow_positions = pa.chunked_array([np.random.default_rng(45).integers(0, 10, size=1000)], type=pa.int32())
+    # positions in learning to rank are not supported in the CUDA version yet
+    if BuildInfo.has_cuda:
+        arrow_positions = None
+        numpy_positions = None
+    else:
+        arrow_positions = pa.chunked_array([np.random.default_rng(45).integers(0, 10, size=1000)], type=pa.int32())
+        numpy_positions = arrow_positions.to_numpy()
 
     arrow_dataset = lgb.Dataset(
         arrow_table,
@@ -202,11 +208,14 @@ def test_dataset_construct_fields_fuzzy():
         weight=arrow_weights.to_numpy(),
         group=arrow_groups.to_numpy(),
         init_score=arrow_init_scores.to_numpy(),
-        position=arrow_positions.to_numpy(),
+        position=numpy_positions,
     )
     pandas_dataset.construct()
 
-    for field in ("label", "weight", "group", "init_score", "position"):
+    fields = ["label", "weight", "group", "init_score"]
+    if not BuildInfo.has_cuda:
+        fields.append("position")
+    for field in fields:
         np_assert_array_equal(arrow_dataset.get_field(field), pandas_dataset.get_field(field), strict=True)
 
 
@@ -325,6 +334,7 @@ def test_dataset_construct_groups(group_data, arrow_type):
     ],
 )
 @pytest.mark.parametrize("arrow_type", _INTEGER_TYPES)
+@pytest.mark.skipif(BuildInfo.has_cuda, reason="Positions in learning to rank is not supported in CUDA version yet")
 def test_dataset_construct_position(position_data, arrow_type):
     data = generate_dummy_arrow_table()
     positions = pa.chunked_array(position_data, type=arrow_type)
@@ -337,6 +347,7 @@ def test_dataset_construct_position(position_data, arrow_type):
 
 
 @pytest.mark.parametrize("arrow_type", _INTEGER_TYPES)
+@pytest.mark.skipif(BuildInfo.has_cuda, reason="Positions in learning to rank is not supported in CUDA version yet")
 def test_dataset_construct_position_with_duplicates_and_out_of_order(arrow_type):
     data = generate_dummy_arrow_table()
     positions = pa.chunked_array([[15, 15, 8, 27, 15]], type=arrow_type)
