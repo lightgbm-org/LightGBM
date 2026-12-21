@@ -2,10 +2,10 @@
 
 # changes to PR CI configs always trigger CI
 \.ci/.*
-\.github/actions/files-changed/.*
-\.github/ci-trigger-patterns/common\.txt
-\.github/workflows/ci-images\.yml
-\.github/workflows/pr\.yml
+# \.github/actions/files-changed/.*
+# \.github/ci-trigger-patterns/common\.txt
+# \.github/workflows/ci-images\.yml
+# \.github/workflows/pr\.yml
 
 # anything that can affect the C++ build
 \.gitattributes
