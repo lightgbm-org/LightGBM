@@ -4,10 +4,11 @@ description: >-
   Check whether any files changed in a pull request match a list of patterns.
 
 inputs:
-  patterns-file:
+  patterns-files:
     description: >-
-      Path to a file of extended regexes, one per line, matched against the whole path
-      of each changed file. Blank lines and lines starting with '#' are ignored.
+      Newline-separated list of paths to files of extended regexes, one per line,
+      matched against the whole path of each changed file. Patterns from all files
+      are combined. Blank lines and lines starting with '#' are ignored.
     required: true
   pr-number:
     description: Pull request to check.
@@ -15,7 +16,7 @@ inputs:
 
 outputs:
   matched:
-    description: "'true' if any changed file matches a pattern in 'patterns-file', 'false' otherwise."
+    description: "'true' if any changed file matches a pattern in any of 'patterns-files', 'false' otherwise."
     value: ${{ steps.check.outputs.matched }}
 
 runs:
@@ -26,7 +27,7 @@ runs:
       shell: bash
       env:
         GH_TOKEN: ${{ github.token }}
-        PATTERNS_FILE: ${{ inputs.patterns-file }}
+        PATTERNS_FILES: ${{ inputs.patterns-files }}
         PR_NUMBER: ${{ inputs.pr-number }}
       run: |
         set -e -u -o pipefail
@@ -45,8 +46,21 @@ runs:
         echo "::${stop_token}::"
         echo ""
 
-        # ignore comment lines and blank lines in the list of patterns
-        patterns=$(sed -E '/^[[:space:]]*(#|$)/d' "${PATTERNS_FILE}")
+        # one path per line, ignoring blank lines
+        # (e.g. the trailing newline from a YAML block scalar)
+        mapfile -t pattern_file_paths < <(sed -E '/^[[:space:]]*$/d' <<< "${PATTERNS_FILES}")
+        if [[ ${#pattern_file_paths[@]} -eq 0 ]]; then
+          echo "::error::no files passed in 'patterns-files'"
+          exit 1
+        fi
+
+        # combine all the patterns, ignoring comment lines and blank lines
+        # (a missing file makes 'sed' fail, which fails the job)
+        patterns=$(sed -E '/^[[:space:]]*(#|$)/d' "${pattern_file_paths[@]}")
+        if [[ -z "${patterns}" ]]; then
+          echo "::error::no patterns found in: ${pattern_file_paths[*]}"
+          exit 1
+        fi
 
         # grep exit codes:
         #

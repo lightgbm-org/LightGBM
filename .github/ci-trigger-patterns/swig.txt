@@ -1,23 +1,5 @@
-# changes to PR CI configs always trigger CI
-\.ci/.*
-\.github/actions/files-changed/.*
-\.github/workflows/pr\.yml
+# Additional patterns that trigger R CI
 
-# anything that can affect the C++ build
-\.gitignore
-\.gitmodules
-CMakeLists\.txt
-LICENSE
-cmake/.*
-external_libs/.*
-include/.*
-pixi\.lock
-pixi\.toml
-src/.*
-VERSION\.txt
-windows/.*
-
-# SWIG-specific
 \.github/ci-trigger-patterns/swig\.txt
 \.github/workflows/swig\.yml
 swig/.*

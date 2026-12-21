@@ -1,23 +1,5 @@
-# changes to PR CI configs always trigger CI
-\.ci/.*
-\.github/actions/files-changed/.*
-\.github/workflows/pr\.yml
+# Additional patterns that trigger R CI
 
-# anything that can affect the C++ build
-\.gitignore
-\.gitmodules
-CMakeLists\.txt
-LICENSE
-cmake/.*
-external_libs/.*
-include/.*
-pixi\.lock
-pixi\.toml
-src/.*
-VERSION\.txt
-windows/.*
-
-# R-specific stuff
 \.github/ci-trigger-patterns/r\.txt
 \.github/workflows/r_package\.yml
 build-cran-package\.sh

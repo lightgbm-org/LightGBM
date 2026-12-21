@@ -35,19 +35,25 @@ jobs:
         id: python
         uses: ./.github/actions/files-changed  # zizmor: ignore[self-repository]
         with:
-          patterns-file: ./.github/ci-trigger-patterns/python.txt
+          patterns-files: |
+            ./.github/ci-trigger-patterns/common.txt
+            ./.github/ci-trigger-patterns/python.txt
           pr-number: ${{ github.event.pull_request.number }}
       - name: check if R CI jobs should run
         id: r
         uses: ./.github/actions/files-changed  # zizmor: ignore[self-repository]
         with:
-          patterns-file: ./.github/ci-trigger-patterns/r.txt
+          patterns-files: |
+            ./.github/ci-trigger-patterns/common.txt
+            ./.github/ci-trigger-patterns/r.txt
           pr-number: ${{ github.event.pull_request.number }}
       - name: check if SWIG CI jobs should run
         id: swig
         uses: ./.github/actions/files-changed  # zizmor: ignore[self-repository]
         with:
-          patterns-file: ./.github/ci-trigger-patterns/swig.txt
+          patterns-files: |
+            ./.github/ci-trigger-patterns/common.txt
+            ./.github/ci-trigger-patterns/swig.txt
           pr-number: ${{ github.event.pull_request.number }}
     outputs:
       run_python_jobs: ${{ steps.python.outputs.matched }}
