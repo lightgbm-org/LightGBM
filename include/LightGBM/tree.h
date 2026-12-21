@@ -588,7 +588,7 @@ inline double Tree::Predict(const double* feature_values) const {
         if (std::isnan(feat_val)) {
           nan_found = true;
           break;
-        } else {
+        } else if (leaf_coeff_[leaf][i] != 0.0) {
           output += leaf_coeff_[leaf][i] * feat_val;
         }
       }
@@ -620,7 +620,7 @@ inline double Tree::PredictByMap(const std::unordered_map<int, double>& feature_
         if (std::isnan(feat_val)) {
           nan_found = true;
           break;
-        } else {
+        } else if (leaf_coeff_[leaf][i] != 0.0) {
           output += leaf_coeff_[leaf][i] * feat_val;
         }
       }

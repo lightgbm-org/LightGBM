@@ -94,7 +94,9 @@ class LinearTreeLearner: public TREE_LEARNER_TYPE {
             nan_found = true;
             break;
           }
-          output += val * leaf_coeff[leaf_num][feat_ind];
+          if (leaf_coeff[leaf_num][feat_ind] != 0.0) {
+            output += val * leaf_coeff[leaf_num][feat_ind];
+          }
         }
         if (nan_found) {
           out_score[i] += leaf_output[leaf_num];
@@ -103,7 +105,9 @@ class LinearTreeLearner: public TREE_LEARNER_TYPE {
         }
       } else {
         for (int feat_ind = 0; feat_ind < num_feat; ++feat_ind) {
-          output += feat_ptr[leaf_num][feat_ind][i] * leaf_coeff[leaf_num][feat_ind];
+          if (leaf_coeff[leaf_num][feat_ind] != 0.0) {
+            output += feat_ptr[leaf_num][feat_ind][i] * leaf_coeff[leaf_num][feat_ind];
+          }
         }
         out_score[i] += output;
       }

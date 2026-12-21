@@ -4101,6 +4101,116 @@ def test_linear_single_leaf():
     assert log_loss(y_train, y_pred) < 0.661
 
 
+def test_linear_trees_zero_coeff_feature_nan_fallback(tmp_path):
+    rng = np.random.default_rng(0)
+    n = 6000
+    flag = rng.integers(0, 2, n).astype(float)
+    z = rng.uniform(0, 1, n)
+    flag[rng.uniform(0, 1, n) < 0.3] = np.nan
+    y = np.where(np.isnan(flag), 3.0, np.where(flag == 0, 2.0 * z, 10.0 + 2.0 * z))
+    X = np.column_stack([flag, z])
+    params = {
+        "objective": "regression",
+        "linear_tree": True,
+        "learning_rate": 0.5,
+        "min_data_in_leaf": 20,
+        "num_leaves": 2,
+        "metric": "l2",
+        "verbose": -1,
+        "seed": 0,
+        "deterministic": True,
+        "num_threads": 1,
+    }
+    ds = lgb.Dataset(X, label=y)
+    evals = {}
+    bst = lgb.train(
+        params,
+        ds,
+        num_boost_round=3,
+        valid_sets=[ds],
+        valid_names=["train"],
+        callbacks=[lgb.record_evaluation(evals)],
+    )
+
+    tree_idx = 1
+    tree_struct = bst.dump_model()["tree_info"][tree_idx]["tree_structure"]
+    leaf = tree_struct["left_child"]
+    assert 0 in leaf["leaf_features"]
+    zero_idx = leaf["leaf_features"].index(0)
+    assert leaf["leaf_coeff"][zero_idx] == 0.0
+    assert leaf["leaf_const"] != pytest.approx(leaf["leaf_value"])
+
+    leaf_of_row = bst.predict(X, start_iteration=tree_idx, num_iteration=1, pred_leaf=True).ravel()
+    output = bst.predict(X, start_iteration=tree_idx, num_iteration=1, raw_score=True)
+    nan_rows = (leaf_of_row == leaf["leaf_index"]) & np.isnan(X[:, 0])
+    assert nan_rows.any()
+    np.testing.assert_allclose(output[nan_rows], leaf["leaf_value"])
+
+    # Training evaluation and reloaded model must match predict()
+    preds = bst.predict(X)
+    np.testing.assert_allclose(evals["train"]["l2"][-1], np.mean((y - preds) ** 2), rtol=1e-6)
+    model_file = tmp_path / "model.txt"
+    bst.save_model(model_file)
+    reloaded = lgb.Booster(model_file=model_file)
+    np.testing.assert_allclose(reloaded.predict(X), preds)
+
+    # Zero-coefficient branch feature with -inf must not produce NaN
+    inf_pred = bst.predict(np.array([[-np.inf, 0.5]]))
+    assert np.all(np.isfinite(inf_pred))
+
+
+def test_linear_trees_missing_data_guard_counts_complete_rows():
+    rng = np.random.default_rng(1)
+    n = 6000
+    a = rng.uniform(0, 1, n)
+    b = rng.uniform(0, 1, n)
+    b[a > 0.6] = np.nan
+    y = np.where(np.isnan(b), 100.0 + 50.0 * (a > 0.8), 100.0 * (b > 0.5)) + rng.normal(0, 1, n)
+    X = np.column_stack([a, b])
+    params = {
+        "objective": "regression",
+        "linear_tree": True,
+        "learning_rate": 0.5,
+        "min_data_in_leaf": 20,
+        "num_leaves": 3,
+        "metric": "l2",
+        "verbose": -1,
+        "seed": 0,
+        "deterministic": True,
+        "num_threads": 1,
+    }
+    ds = lgb.Dataset(X, label=y)
+    evals = {}
+    bst = lgb.train(
+        params,
+        ds,
+        num_boost_round=3,
+        valid_sets=[ds],
+        valid_names=["train"],
+        callbacks=[lgb.record_evaluation(evals)],
+    )
+
+    def _collect_leaves(node):
+        if "leaf_index" in node:
+            return [node]
+        return _collect_leaves(node["left_child"]) + _collect_leaves(node["right_child"])
+
+    tree_idx = 1
+    leaf_of_row = bst.predict(X, start_iteration=tree_idx, num_iteration=1, pred_leaf=True).ravel()
+    output = bst.predict(X, start_iteration=tree_idx, num_iteration=1, raw_score=True)
+    checked_empty_leaf = False
+    for leaf in _collect_leaves(bst.dump_model()["tree_info"][tree_idx]["tree_structure"]):
+        rows = leaf_of_row == leaf["leaf_index"]
+        complete = rows & ~np.isnan(X).any(axis=1)
+        if rows.any() and not complete.any():
+            checked_empty_leaf = True
+            assert leaf["leaf_features"] == []
+            assert leaf["leaf_value"] != 0.0
+            np.testing.assert_allclose(output[rows], leaf["leaf_value"])
+    assert checked_empty_leaf
+    np.testing.assert_allclose(evals["train"]["l2"][-1], np.mean((y - bst.predict(X)) ** 2), rtol=1e-6)
+
+
 def test_linear_raises_informative_errors_on_unsupported_params():
     X, y = make_synthetic_regression()
     with pytest.raises(lgb.basic.LightGBMError, match="Cannot use regression_l1 objective when fitting linear trees"):

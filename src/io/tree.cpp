@@ -147,7 +147,9 @@ int Tree::SplitCategorical(int leaf, int feature, int real_feature, const uint32
           nan_found = true;                                                   \
           break;                                                              \
        }                                                                      \
-       add_score += coeff_ptr[j] * feat_val;                                  \
+       if (coeff_ptr[j] != 0.0) {                                             \
+         add_score += coeff_ptr[j] * feat_val;                                \
+       }                                                                      \
     }                                                                         \
     if (nan_found) {                                                          \
        score[(data_idx)] += leaf_value_[node];                                \
