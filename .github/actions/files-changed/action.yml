@@ -57,7 +57,6 @@ runs:
         echo ""
 
         # one path per line, ignoring blank lines
-        # (e.g. the trailing newline from a YAML block scalar)
         mapfile -t pattern_file_paths < <(sed -E '/^[[:space:]]*$/d' <<< "${PATTERNS_FILES}")
         if [[ ${#pattern_file_paths[@]} -eq 0 ]]; then
           echo "::error::no files passed in 'patterns-files'"
@@ -65,7 +64,6 @@ runs:
         fi
 
         # combine all the patterns, ignoring comment lines and blank lines
-        # (a missing file makes 'sed' fail, which fails the job)
         patterns=$(sed -E '/^[[:space:]]*(#|$)/d' "${pattern_file_paths[@]}")
         if [[ -z "${patterns}" ]]; then
           echo "::error::no patterns found in: ${pattern_file_paths[*]}"
@@ -77,6 +75,7 @@ runs:
         #   0 = some changed files match a pattern          -> run the tests
         #   1 = no changed files match any pattern          -> skip the tests
         #   2 = error (e.g. bad regex in the patterns file) -> fail the job
+        #
         grep_exit_code=0
         grep                                    \
           --line-regexp                         \
