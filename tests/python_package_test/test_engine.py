@@ -3905,6 +3905,29 @@ def test_trees_to_dataframe(rng):
         assert tree_df.loc[0, col] is None
 
 
+def test_trees_to_dataframe_linear_single_node():
+    rng = np.random.default_rng(42)
+    X = rng.normal(size=(100, 3))
+    y = rng.integers(0, 2, size=100)
+    data = lgb.Dataset(X, label=y)
+    bst = lgb.train(
+        {
+            "objective": "binary",
+            "linear_tree": True,
+            "min_sum_hessian": 1000,
+            "verbose": -1,
+        },
+        data,
+        num_boost_round=1,
+    )
+    tree_df = bst.trees_to_dataframe()
+    assert len(tree_df) == 1
+    assert tree_df.loc[0, "tree_index"] == 0
+    assert tree_df.loc[0, "node_depth"] == 1
+    assert tree_df.loc[0, "weight"] is None
+    assert tree_df.loc[0, "count"] is None
+
+
 def test_interaction_constraints():
     X, y = make_synthetic_regression(n_samples=200)
     num_features = X.shape[1]
