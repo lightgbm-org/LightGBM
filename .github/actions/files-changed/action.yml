@@ -1,0 +1,93 @@
+---
+name: files-changed
+description: >-
+  Check whether any files changed in a pull request match a list of patterns.
+
+inputs:
+  patterns-files:
+    description: >-
+      Newline-separated list of paths to files of extended regexes, one per line,
+      matched against the whole path of each changed file. Patterns from all files
+      are combined. Blank lines and lines starting with '#' are ignored.
+    required: true
+  pr-number:
+    description: Pull request to check.
+    required: true
+
+outputs:
+  matched:
+    description: "'true' if any changed file matches a pattern in any of 'patterns-files', 'false' otherwise."
+    value: ${{ steps.check.outputs.matched }}
+
+runs:
+  using: composite
+  steps:
+    - name: check which files changed
+      id: check
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        PATTERNS_FILES: ${{ inputs.patterns-files }}
+        PR_NUMBER: ${{ inputs.pr-number }}
+      run: |
+        set -e -u -o pipefail
+
+        # figure out which files changed
+        #
+        # notes:
+        #   * uses the files API instead of 'gh pr diff', which downloads the whole diff
+        #     and so fails on very large diffs
+        #   * for renamed files, includes both the old and new paths
+        changed_files=$(
+          gh api \
+            --paginate \
+            --jq '.[] | .filename, (.previous_filename // empty)' \
+            "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}/files?per_page=100"
+        )
+
+        # file names come from the PR, so stop the runner from treating any of them
+        # as workflow commands
+        # (ref: https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-commands)
+        # ('uuidgen' isn't available on 'ubuntu-slim' runners, so generate a random hex string instead)
+        stop_token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+        echo "--- changed files ---"
+        echo "::stop-commands::${stop_token}"
+        echo "${changed_files}"
+        echo "::${stop_token}::"
+        echo ""
+
+        # one path per line, ignoring blank lines
+        mapfile -t pattern_file_paths < <(sed -E '/^[[:space:]]*$/d' <<< "${PATTERNS_FILES}")
+        if [[ ${#pattern_file_paths[@]} -eq 0 ]]; then
+          echo "::error::no files passed in 'patterns-files'"
+          exit 1
+        fi
+
+        # combine all the patterns, ignoring comment lines and blank lines
+        patterns=$(sed -E '/^[[:space:]]*(#|$)/d' "${pattern_file_paths[@]}")
+        if [[ -z "${patterns}" ]]; then
+          echo "::error::no patterns found in: ${pattern_file_paths[*]}"
+          exit 1
+        fi
+
+        # grep exit codes:
+        #
+        #   0 = some changed files match a pattern          -> run the tests
+        #   1 = no changed files match any pattern          -> skip the tests
+        #   2 = error (e.g. bad regex in the patterns file) -> fail the job
+        #
+        grep_exit_code=0
+        grep                                    \
+          --line-regexp                         \
+          --extended-regexp                     \
+          --file <(printf '%s\n' "${patterns}") \
+        <<< "${changed_files}" \
+        > /dev/null \
+        || grep_exit_code=$?
+
+        # handle output
+        case "${grep_exit_code}" in
+          0) echo "matched=true" >> "${GITHUB_OUTPUT}" ;;
+          1) echo "matched=false" >> "${GITHUB_OUTPUT}" ;;
+          *) exit "${grep_exit_code}" ;;
+        esac
