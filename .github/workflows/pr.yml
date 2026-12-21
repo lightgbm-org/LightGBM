@@ -33,7 +33,7 @@ jobs:
           sparse-checkout-cone-mode: false
       - name: check if Python CI jobs should run
         id: python
-        uses: ./.github/actions/files-changed  # zizmor: ignore[self-repository]
+        uses: ./.github/actions/files-changed
         with:
           patterns-files: |
             ./.github/ci-trigger-patterns/common.txt
@@ -41,7 +41,7 @@ jobs:
           pr-number: ${{ github.event.pull_request.number }}
       - name: check if R CI jobs should run
         id: r
-        uses: ./.github/actions/files-changed  # zizmor: ignore[self-repository]
+        uses: ./.github/actions/files-changed
         with:
           patterns-files: |
             ./.github/ci-trigger-patterns/common.txt
@@ -49,7 +49,7 @@ jobs:
           pr-number: ${{ github.event.pull_request.number }}
       - name: check if SWIG CI jobs should run
         id: swig
-        uses: ./.github/actions/files-changed  # zizmor: ignore[self-repository]
+        uses: ./.github/actions/files-changed
         with:
           patterns-files: |
             ./.github/ci-trigger-patterns/common.txt
