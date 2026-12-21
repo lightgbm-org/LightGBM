@@ -33,7 +33,17 @@ runs:
         set -e -u -o pipefail
 
         # figure out which files changed
-        changed_files=$(gh pr diff "${PR_NUMBER}" --repo "${GITHUB_REPOSITORY}" --name-only)
+        #
+        # notes:
+        #   * uses the files API instead of 'gh pr diff', which downloads the whole diff
+        #     and so fails on very large diffs
+        #   * for renamed files, includes both the old and new paths
+        changed_files=$(
+          gh api \
+            --paginate \
+            --jq '.[] | .filename, (.previous_filename // empty)' \
+            "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}/files?per_page=100"
+        )
 
         # file names come from the PR, so stop the runner from treating any of them
         # as workflow commands
