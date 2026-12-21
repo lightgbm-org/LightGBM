@@ -25,6 +25,10 @@ If writing a description for the user:
 * follow the pull request template `.github/PULL_REQUEST_TEMPLATE.md`
 * include "🤖 AI text below 🤖" at the top of any agent-authored text
 
+#### Avoid Duplicates
+
+Before starting work on an issue, check whether an open PR already addresses it.
+
 ### Reviews
 
 Do not post reviews on behalf of the user.
