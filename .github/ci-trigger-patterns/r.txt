@@ -3,9 +3,6 @@
 \.github/actions/files-changed/.*
 \.github/workflows/pr\.yml
 
-# changes to this workflow
-\.github/workflows/python\.yml
-
 # anything that can affect the C++ build
 \.gitignore
 \.gitmodules
@@ -17,9 +14,12 @@ include/.*
 pixi\.lock
 pixi\.toml
 src/.*
+VERSION\.txt
 windows/.*
 
 # R-specific stuff
+\.github/ci-trigger-patterns/r\.txt
+\.github/workflows/r_package\.yml
 build-cran-package\.sh
 build_r\.R
 R-package/.*

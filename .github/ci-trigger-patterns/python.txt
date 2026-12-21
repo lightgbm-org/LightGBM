@@ -3,9 +3,6 @@
 \.github/actions/files-changed/.*
 \.github/workflows/pr\.yml
 
-# changes to this workflow
-\.github/workflows/python\.yml
-
 # anything that can affect the C++ build
 \.gitignore
 \.gitmodules
@@ -17,9 +14,12 @@ LICENSE
 pixi\.lock
 pixi\.toml
 src/.*
+VERSION\.txt
 windows/.*
 
 # Python-specific stuff
+\.github/ci-trigger-patterns/python\.txt
+\.github/workflows/python\.yml
 build-python\.sh
 examples/.*
 python-package/.*
