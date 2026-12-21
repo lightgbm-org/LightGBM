@@ -1,0 +1,27 @@
+# changes to PR CI configs always trigger CI
+\.ci/.*
+\.github/actions/files-changed/.*
+\.github/workflows/pr\.yml
+
+# changes to this workflow
+\.github/workflows/python\.yml
+
+# anything that can affect the C++ build
+\.gitignore
+\.gitmodules
+CMakeLists\.txt
+cmake/.*
+external_libs/.*
+include/.*
+LICENSE
+pixi\.lock
+pixi\.toml
+src/.*
+windows/.*
+
+# Python-specific stuff
+build-python\.sh
+examples/.*
+python-package/.*
+README\.md
+tests/.*

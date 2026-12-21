@@ -15,6 +15,44 @@ permissions:
   contents: none
 
 jobs:
+  changes:
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+          sparse-checkout: |
+            .github/actions/
+            .github/ci-trigger-patterns/
+          sparse-checkout-cone-mode: false
+      - name: check if Python CI jobs should run
+        id: python
+        uses: ./.github/actions/files-changed  # zizmor: ignore[self-repository]
+        with:
+          patterns-file: ./.github/ci-trigger-patterns/python.txt
+          pr-number: ${{ github.event.pull_request.number }}
+      - name: check if R CI jobs should run
+        id: r
+        uses: ./.github/actions/files-changed  # zizmor: ignore[self-repository]
+        with:
+          patterns-file: ./.github/ci-trigger-patterns/r.txt
+          pr-number: ${{ github.event.pull_request.number }}
+      - name: check if SWIG CI jobs should run
+        id: swig
+        uses: ./.github/actions/files-changed  # zizmor: ignore[self-repository]
+        with:
+          patterns-file: ./.github/ci-trigger-patterns/swig.txt
+          pr-number: ${{ github.event.pull_request.number }}
+    outputs:
+      run_python_jobs: ${{ steps.python.outputs.matched }}
+      run_r_jobs: ${{ steps.r.outputs.matched }}
+      run_swig_jobs: ${{ steps.swig.outputs.matched }}
   build:
     uses: ./.github/workflows/build.yml
     permissions:
@@ -30,6 +68,7 @@ jobs:
       contents: read
   swig:
     uses: ./.github/workflows/swig.yml
+    if: needs.changes.outputs.run_swig_jobs == 'true'
     permissions:
       contents: write
       id-token: write
@@ -39,11 +78,13 @@ jobs:
       contents: write
   test-python:
     uses: ./.github/workflows/python_package.yml
+    if: needs.changes.outputs.run_python_jobs == 'true'
     permissions:
       contents: read
       id-token: write
   test-r:
     uses: ./.github/workflows/r_package.yml
+    if: needs.changes.outputs.run_r_jobs == 'true'
     permissions:
       contents: write
   all-required-pr-jobs:
@@ -63,4 +104,10 @@ jobs:
       - name: Note that all tests succeeded
         uses: re-actors/alls-green@b5b5b37504aa4183270bd3d855c52a67f212be35  # v1.3.0
         with:
+          # these are skipped if the PR doesn't change any files that affect them
+          # (see the 'changes' job)
+          allowed-skips: >-
+            swig,
+            test-python,
+            test-r
           jobs: ${{ toJSON(needs) }}
