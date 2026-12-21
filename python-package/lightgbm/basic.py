@@ -888,8 +888,8 @@ def _data_from_narwhals(
     data = nw.from_native(data)
 
     # validation
-    if len(data.shape) != 2 or data.shape[0] < 1:
-        raise ValueError("Input data must be 2 dimensional and non empty.")
+    if len(data.shape) != 2 or data.shape[1] < 1:
+        raise ValueError("Input data must be 2 dimensional and have at least one column.")
     _check_for_bad_narwhals_dtypes(data, name="DataFrame", allow_categorical=True)
 
     # determine feature names
@@ -3251,6 +3251,8 @@ class Dataset:
                 label = label.iloc[:, 0]
             self.set_field("label", label)
             self.label = self.get_field("label")  # original values can be modified at cpp side
+            if self.label is None and label is not None and len(label) == 0:
+                self.label = np.array([], dtype=np.float32)
         return self
 
     def set_weight(
@@ -5523,6 +5525,12 @@ class Booster:
                 cur_data = self.train_set
             else:
                 cur_data = self.valid_sets[data_idx - 1]
+            # Custom evaluation functions get no rows to score on a zero-row
+            # dataset (e.g. a Dask worker whose eval placeholder is empty), so
+            # skip them. Built-in metrics above still run and stay balanced
+            # across workers.
+            if cur_data.num_data() == 0:
+                return ret
             for eval_function in feval:
                 if eval_function is None:
                     continue
