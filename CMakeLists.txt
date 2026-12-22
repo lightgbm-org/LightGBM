@@ -100,8 +100,8 @@ if(USE_SWIG)
   set(SWIG_MODULE_JAVA_LANGUAGE "JAVA")
   set(SWIG_MODULE_JAVA_SWIG_LANGUAGE_FLAG "java")
   set(CMAKE_SWIG_OUTDIR "${CMAKE_CURRENT_BINARY_DIR}/java")
-  include_directories(Java_INCLUDE_DIRS)
-  include_directories(JNI_INCLUDE_DIRS)
+  include_directories(${Java_INCLUDE_DIRS})
+  include_directories(${JNI_INCLUDE_DIRS})
   include_directories($ENV{JAVA_HOME}/include)
   if(WIN32)
       set(LGBM_SWIG_DESTINATION_DIR "${CMAKE_CURRENT_BINARY_DIR}/com/microsoft/ml/lightgbm/windows/x86_64")
@@ -831,7 +831,8 @@ if(APPLE AND USE_OPENMP AND NOT BUILD_STATIC_LIB)
   #
   #   - (R-only) ${LIBR_LIBS_DIR}    (wherever R for macOS stores vendored third-party libraries)
   #   - ${OpenMP_LIBRARY_DIR}        (wherever find_package(OpenMP) found OpenMP at build time)
-  #   - /opt/homebrew/opt/libomp/lib (where 'brew install' / 'brew link' puts libomp.dylib)
+  #   - /opt/homebrew/opt/libomp/lib (where 'brew install' / 'brew link' puts libomp.dylib on arm64)
+  #   - /usr/local/opt/libomp/lib    (where 'brew install' / 'brew link' puts libomp.dylib on x86_64)
   #   - /opt/local/lib/libomp        (where 'port install' puts libomp.dylib)
   #
 
@@ -843,6 +844,7 @@ if(APPLE AND USE_OPENMP AND NOT BUILD_STATIC_LIB)
       list(
         APPEND __omp_install_rpaths
           "/opt/homebrew/opt/libomp/lib"
+          "/usr/local/opt/libomp/lib"
           "/opt/local/lib/libomp"
       )
       # It appears that CRAN's macOS binaries compiled with -fopenmp have install names
