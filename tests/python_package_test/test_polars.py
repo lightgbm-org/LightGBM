@@ -1,13 +1,15 @@
 # coding: utf-8
 from datetime import date, datetime
 from typing import Any, Dict, Optional
+from unittest import mock
 
+import narwhals.stable.v2 as nw
 import numpy as np
 import pytest
 
 import lightgbm as lgb
 
-from .utils import assert_datasets_equal, np_assert_array_equal
+from .utils import BuildInfo, assert_datasets_equal, np_assert_array_equal
 
 pl = pytest.importorskip("polars")
 
@@ -150,7 +152,13 @@ def test_dataset_construct_fields_fuzzy():
     polars_weights = generate_random_polars_series(num_datapoints=1000, seed=42, generate_nulls=False)
     polars_init_scores = generate_random_polars_series(num_datapoints=1000, seed=44, generate_nulls=False)
     polars_groups = pl.Series("group", [300, 400, 50, 250], dtype=pl.Int32)
-    polars_positions = pl.Series("position", np.random.default_rng(45).integers(0, 10, size=1000), dtype=pl.Int32)
+    # positions in learning to rank are not supported in the CUDA version yet
+    if BuildInfo.has_cuda:
+        polars_positions = None
+        numpy_positions = None
+    else:
+        polars_positions = pl.Series("position", np.random.default_rng(45).integers(0, 10, size=1000), dtype=pl.Int32)
+        numpy_positions = polars_positions.to_numpy()
 
     polars_dataset = lgb.Dataset(
         polars_frame,
@@ -168,11 +176,14 @@ def test_dataset_construct_fields_fuzzy():
         weight=polars_weights.to_numpy(),
         group=polars_groups.to_numpy(),
         init_score=polars_init_scores.to_numpy(),
-        position=polars_positions.to_numpy(),
+        position=numpy_positions,
     )
     pandas_dataset.construct()
 
-    for field in ("label", "weight", "group", "init_score", "position"):
+    fields = ["label", "weight", "group", "init_score"]
+    if not BuildInfo.has_cuda:
+        fields.append("position")
+    for field in fields:
         np_assert_array_equal(polars_dataset.get_field(field), pandas_dataset.get_field(field), strict=True)
 
 
@@ -246,6 +257,7 @@ def test_dataset_construct_groups(polars_type):
 
 
 @pytest.mark.parametrize("polars_type", _INTEGER_TYPES)
+@pytest.mark.skipif(BuildInfo.has_cuda, reason="Positions in learning to rank is not supported in CUDA version yet")
 def test_dataset_construct_position(polars_type):
     data = generate_dummy_polars_frame()
     positions = pl.Series("position", [0, 1, 2, 3, 4], dtype=polars_type)
@@ -258,6 +270,7 @@ def test_dataset_construct_position(polars_type):
 
 
 @pytest.mark.parametrize("polars_type", _INTEGER_TYPES)
+@pytest.mark.skipif(BuildInfo.has_cuda, reason="Positions in learning to rank is not supported in CUDA version yet")
 def test_dataset_construct_position_with_duplicates_and_out_of_order(polars_type):
     data = generate_dummy_polars_frame()
     positions = pl.Series("position", [15, 15, 8, 27, 15], dtype=polars_type)
@@ -634,6 +647,46 @@ def test_dataset_construction_with_high_cardinality_categorical_succeeds(rng):
     assert ds.num_feature() == 1
 
 
+@pytest.mark.parametrize(
+    ("num_categories", "expected_dtype"),
+    [
+        pytest.param(50, nw.UInt8, id="uint8"),
+        pytest.param(300, nw.UInt16, id="uint16"),
+    ],
+)
+def test_dataset_and_predict_use_small_integer_codes(num_categories, expected_dtype, rng):
+    categories = [f"c{i}" for i in range(num_categories)]
+    values = [categories[i % num_categories] for i in range(600)]
+    values[1] = None
+    df = pl.DataFrame(
+        {
+            "x": rng.uniform(size=600).astype(np.float32),
+            "unordered_col": pl.Series(values, dtype=_UNORDERED_CATEGORICAL),
+            "ordered_col": pl.Series(values, dtype=pl.Enum(categories)),
+        }
+    )
+    y = rng.uniform(size=600)
+
+    init_from_narwhals = lgb.Dataset._Dataset__init_from_narwhals
+    with mock.patch.object(
+        lgb.Dataset, "_Dataset__init_from_narwhals", autospec=True, side_effect=init_from_narwhals
+    ) as mock_init:
+        dataset = lgb.Dataset(df, label=y, params=dummy_dataset_params()).construct()
+    data = mock_init.call_args.kwargs["data"]
+    assert data.schema.dtypes() == [nw.Float32, expected_dtype, expected_dtype]
+    assert data.select("unordered_col", "ordered_col").head(2).rows() == [(0, 0), (None, None)]
+
+    bst = lgb.train({"verbose": -1, "min_data_in_leaf": 1, "device_type": "cpu"}, dataset, num_boost_round=2)
+    pred_for_narwhals = lgb.basic._InnerPredictor._InnerPredictor__pred_for_narwhals
+    with mock.patch.object(
+        lgb.basic._InnerPredictor, "_InnerPredictor__pred_for_narwhals", autospec=True, side_effect=pred_for_narwhals
+    ) as mock_pred:
+        bst.predict(df)
+    data = mock_pred.call_args.kwargs["data"]
+    assert data.schema.dtypes() == [nw.Float32, expected_dtype, expected_dtype]
+    assert data.select("unordered_col", "ordered_col").head(2).rows() == [(0, 0), (None, None)]
+
+
 # ---------------------------------------- DTYPE VALIDATION --------------------------------------- #
 
 
@@ -693,3 +746,19 @@ def test_polars_unsupported_dtypes(dtype, values):
 
     with pytest.raises(ValueError, match="DataFrame dtypes must be int, float, bool, categorical or enum"):
         lgb.Dataset(df, label=y).construct()
+
+
+def test_add_features_from_other_dataframe_library_without_pyarrow_frees_raw_data():
+    pd = pytest.importorskip("pandas")
+    pl_df = pl.DataFrame({"a": [1.0, 2.0, 3.0]})
+    pd_df = pd.DataFrame({"b": [4.0, 5.0, 6.0]})
+
+    for self_df, other_df in [(pl_df, pd_df), (pd_df, pl_df)]:
+        ds = lgb.Dataset(self_df, free_raw_data=False).construct()
+        other = lgb.Dataset(other_df, free_raw_data=False).construct()
+        with (
+            mock.patch.object(lgb.basic, "_pyarrow_installed", return_value=False),
+            pytest.warns(UserWarning, match="requires pyarrow"),
+        ):
+            ds.add_features_from(other)
+        assert ds.data is None

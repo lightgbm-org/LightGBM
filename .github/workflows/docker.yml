@@ -19,18 +19,16 @@ concurrency:
 permissions:
   contents: none
 
-# build images from the exact commit that triggered this workflow.
+# build images from the exact commit that triggered this workflow, always cloned from this repo.
 #
-#   * pull requests: the PR's head commit, cloned from the repo it lives in (which might be a fork)
-#   * everything else: the triggering commit, cloned from this repo
+#   * pull requests: GitHub's test merge commit of the PR into its base branch (refs/pull/{n}/merge).
+#                    This matches what 'actions/checkout' checks out, and doesn't depend on the state
+#                    of any branches in the repo the PR came from.
+#   * everything else: the triggering commit
 #
 env:
-  LIGHTGBM_GIT_REF: ${{ github.event.pull_request.head.sha || github.sha }}
-  LIGHTGBM_GIT_URL: >-
-    ${{
-      github.event.pull_request.head.repo.clone_url
-      || format('https://github.com/{0}.git', github.repository)
-    }}
+  LIGHTGBM_GIT_REF: ${{ github.sha }}
+  LIGHTGBM_GIT_URL: https://github.com/${{ github.repository }}.git
 
 jobs:
   lint:
