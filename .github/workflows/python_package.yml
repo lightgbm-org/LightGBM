@@ -21,6 +21,9 @@ env:
   CMAKE_BUILD_PARALLEL_LEVEL: 4
   # avoid interactive prompts in Debian-based distributions
   DEBIAN_FRONTEND: noninteractive
+  # parallelize compilation if 'make' is invoked
+  # (can happen, for example, on macOS if Homebrew doesn't have bottles or some Python dependencies don't have wheels)
+  MAKEFLAGS: "-j4"
   # On runners using nvidia-container-runtime with Docker, ensure GPUs are available to running processes.
   #
   # ref: https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/docker-specialized.html
@@ -189,7 +192,8 @@ jobs:
             method: wheel
             produces-artifacts: 'true'
             artifact-name: 'macosx-amd64-wheel'
-            python_version: '3.12'
+            python_version: '3.14'
+            pixi-env: 'py314-macos-intel'
           - os: macos-15
             task: bdist
             compiler: clang
@@ -202,7 +206,8 @@ jobs:
             compiler: clang
             produces-artifacts: 'true'
             artifact-name: 'macosx-amd64-liblightgbm'
-            python_version: '3.12'
+            python_version: '3.14'
+            pixi-env: 'py314-macos-intel'
           - os: ubuntu-latest
             container: *manylinux_amd64_image
             os-display-name: *manylinux_amd64_display_name
@@ -220,7 +225,6 @@ jobs:
             compiler: gcc
             method: wheel
             python_version: '3.12'
-            pixi-env: 'py311'
             in-ubuntu-base-container: 'false'
             setup-conda: 'false'
             produces-artifacts: 'true'
@@ -231,7 +235,6 @@ jobs:
             task: sdist
             compiler: gcc
             python_version: '3.12'
-            pixi-env: 'py311'
             in-ubuntu-base-container: 'false'
             setup-conda: 'false'
             produces-artifacts: 'true'
@@ -299,6 +302,13 @@ jobs:
           fetch-depth: 5
           persist-credentials: false
           submodules: true
+      - name: Cache libomp on Intel macOS
+        if: matrix.os == 'macos-15-intel'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ${{ runner.temp }}/ci-cache/libomp
+          # downloads universal (x86_64 + arm64) builds, so no need to have separate cache entries by arch
+          key: libomp-${{ hashFiles('.ci/install-libomp-macos.sh') }}
       - name: Set up Python on Windows
         if: startsWith(matrix.os, 'windows') && matrix.setup-conda == 'false'
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
@@ -312,6 +322,10 @@ jobs:
       - name: Setup and run tests on Linux and macOS
         if: startsWith(matrix.os, 'macos') || startsWith(matrix.os, 'ubuntu') || endsWith(matrix.os, 'gpu-amd64')
         shell: bash
+        env:
+          # directory restored / saved by 'actions/cache' steps
+          CI_CACHE_DIR: ${{ runner.temp }}/ci-cache
+          CI_PIXI_ENV: ${{ matrix.pixi-env }}
         run: |
           export COMPILER="${{ matrix.compiler }}"
           export IN_UBUNTU_BASE_CONTAINER="${{ matrix.in-ubuntu-base-container }}"

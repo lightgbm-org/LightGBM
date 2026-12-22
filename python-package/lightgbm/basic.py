@@ -16,7 +16,7 @@ import warnings
 from collections import OrderedDict
 from copy import deepcopy
 from enum import Enum
-from functools import wraps
+from functools import cache, wraps
 from os import SEEK_END, environ
 from os.path import getsize
 from pathlib import Path
@@ -30,7 +30,14 @@ import narwhals.stable.v2.typing as nwt
 import numpy as np
 import scipy.sparse
 
-from .compat import PANDAS_INSTALLED, concat, pd_CategoricalDtype, pd_DataFrame, pd_Series
+from .compat import (
+    PANDAS_INSTALLED,
+    _pyarrow_installed,
+    pd_CategoricalDtype,
+    pd_DataFrame,
+    pd_Series,
+    pd_SparseDtype,
+)
 
 if TYPE_CHECKING:
     from typing import Literal, TypeGuard
@@ -363,8 +370,7 @@ def _list_to_1d_numpy(
     elif _is_1d_list(data):
         return np.asarray(data, dtype=dtype)
     elif isinstance(data, pd_Series):
-        _check_for_bad_pandas_dtypes(data.to_frame().dtypes)
-        return np.asarray(data, dtype=dtype)  # SparseArray should be supported as well
+        return np.ravel(_pandas_to_numpy(data.to_frame(), target_dtype=dtype))
     else:
         raise TypeError(
             f"Wrong type({type(data).__name__}) for {name}.\nIt should be list, numpy 1-D array or pandas Series"
@@ -396,6 +402,59 @@ def _extract_arrow_stream_capsule_pointer(pycapsule: object) -> ctypes.c_void_p:
     return ctypes.c_void_p(_pycapsule_get_pointer(pycapsule, b"arrow_array_stream"))
 
 
+def _arrow_exportable(data: nw.DataFrame) -> Any:
+    """Return an object exporting the columns of ``data`` through the Arrow PyCapsule interface."""
+    if data.implementation.is_pandas():
+        try:
+            import pyarrow as pa  # noqa: PLC0415
+        except ImportError as err:
+            raise ImportError("pandas Arrow export requires pyarrow. Install `lightgbm[arrow]`.") from err
+
+        # pandas' own Arrow export adds a non-default index as a column, which would be read as a feature
+        return pa.Table.from_pandas(data.to_native(), preserve_index=False)
+    return data
+
+
+def _arrow_c_stream(data: nw.DataFrame) -> Any:
+    return _arrow_exportable(data).__arrow_c_stream__()
+
+
+def _to_backend(data: nw.DataFrame, backend: nw.Implementation) -> Optional[nw.DataFrame]:
+    """Convert ``data`` to another DataFrame library through Arrow, or return ``None`` without pyarrow."""
+    if data.implementation is backend:
+        return data
+    if not _pyarrow_installed():
+        _log_warning(
+            "Combining raw data from different DataFrame libraries requires pyarrow. Install `lightgbm[arrow]`."
+        )
+        return None
+    return nw.from_arrow(_arrow_exportable(data), backend=backend.to_native_namespace())
+
+
+def _hstack_dataframe(data: nw.DataFrame, other: Any, names: List[str]) -> Any:
+    """Append the columns of ``other`` to ``data``, keeping the DataFrame library of ``data``.
+
+    The columns of the result are renamed to ``names`` (the feature names of the combined Dataset),
+    because LightGBM only prefixes duplicated feature names, not duplicated column names.
+    Returns ``None`` if ``other`` is of a type that cannot be appended.
+    """
+    backend = data.implementation
+    if nwd.is_into_dataframe(other):
+        other_df = _to_backend(nw.from_native(other), backend)
+        if other_df is None:
+            return None
+    elif isinstance(other, np.ndarray):
+        other_df = nw.from_numpy(other, backend=backend)
+    elif isinstance(other, scipy.sparse.spmatrix):
+        other_df = nw.from_numpy(other.toarray(), backend=backend)
+    else:
+        return None
+    n_cols = data.shape[1]
+    data = data.rename(dict(zip(data.columns, names[:n_cols], strict=True)))
+    other_df = other_df.rename(dict(zip(other_df.columns, names[n_cols:], strict=True)))
+    return nw.concat([data, other_df], how="horizontal").to_native()
+
+
 def _data_to_2d_numpy(
     data: Any,
     dtype: "np.typing.DTypeLike",
@@ -407,7 +466,6 @@ def _data_to_2d_numpy(
     if _is_2d_list(data):
         return np.array(data, dtype=dtype)
     if isinstance(data, pd_DataFrame):
-        _check_for_bad_pandas_dtypes(data.dtypes)
         return _cast_numpy_array_to_dtype(data.values, dtype)
     raise TypeError(
         f"Wrong type({type(data).__name__}) for {name}.\n"
@@ -711,49 +769,47 @@ def _is_allowed_numpy_dtype(dtype: type) -> bool:
     return issubclass(dtype, (np.integer, np.floating, np.bool_)) and not issubclass(dtype, (np.timedelta64, float128))
 
 
-def _check_for_bad_pandas_dtypes(pandas_dtypes_series: pd_Series) -> None:
-    bad_pandas_dtypes = [
-        f"{column_name}: {pandas_dtype}"
-        for column_name, pandas_dtype in pandas_dtypes_series.items()
-        if not _is_allowed_numpy_dtype(pandas_dtype.type)
-    ]
-    if bad_pandas_dtypes:
-        raise ValueError(
-            f"pandas dtypes must be int, float or bool.\nFields with bad pandas dtypes: {', '.join(bad_pandas_dtypes)}"
-        )
-
-
-def _check_for_bad_narwhals_dtypes(data: nw.DataFrame) -> None:
-    # Narwhals schema inference does not support pandas' SparseDtype columns, so we need to check pandas
-    # types separately to prevent false positives (https://github.com/narwhals-dev/narwhals/issues/3722)
+def _check_for_bad_narwhals_dtypes(data: nw.DataFrame, *, name: str, allow_categorical: bool) -> None:
+    """Raise if a column has a dtype that LightGBM can't read. Fields (label, weight, ...) can't be categorical."""
+    # only the types that the Arrow reader in src/arrow/array.hpp supports (no Float16, Int128 or UInt128)
+    allowed_dtypes: Tuple[type, ...] = (
+        nw.Int8,
+        nw.Int16,
+        nw.Int32,
+        nw.Int64,
+        nw.UInt8,
+        nw.UInt16,
+        nw.UInt32,
+        nw.UInt64,
+        nw.Float32,
+        nw.Float64,
+        nw.Boolean,
+    )
+    if allow_categorical:
+        allowed_dtypes += (nw.Categorical, nw.Enum)
+    nw_schema = data.schema
+    bad_types = {col: dtype for col, dtype in nw_schema.items() if not isinstance(dtype, allowed_dtypes)}
     if data.implementation.is_pandas():
-        bad_types = {
-            column_name: dtype
-            for column_name, dtype in data.to_native().dtypes.items()
-            if not isinstance(dtype, pd_CategoricalDtype) and not _is_allowed_numpy_dtype(dtype.type)
-        }
-    else:
-        # only the types that the Arrow reader in src/arrow/array.hpp supports (no Float16, Int128 or UInt128)
-        allowed_dtypes = (
-            nw.Int8,
-            nw.Int16,
-            nw.Int32,
-            nw.Int64,
-            nw.UInt8,
-            nw.UInt16,
-            nw.UInt32,
-            nw.UInt64,
-            nw.Float32,
-            nw.Float64,
-            nw.Boolean,
-            nw.Categorical,
-            nw.Enum,
-        )
-        bad_types = {col: dtype for col, dtype in data.schema.items() if not isinstance(dtype, allowed_dtypes)}
+        for col, pandas_dtype in zip(data.columns, data.to_native().dtypes, strict=True):
+            if isinstance(pandas_dtype, pd_SparseDtype) and _is_allowed_numpy_dtype(pandas_dtype.type):
+                # SparseDtype is supported in the NumPy path (see `_use_numpy_for_pandas`), but narwhals can't infer it
+                # (https://github.com/narwhals-dev/narwhals/issues/3722)
+                bad_types.pop(col, None)
+            elif pandas_dtype == np.float16:
+                # float16 is supported in the NumPy path (see `_use_numpy_for_pandas`), but the Arrow reader doesn't support it
+                bad_types.pop(col, None)
+            elif (
+                allow_categorical
+                and isinstance(nw_schema[col], (nw.Categorical, nw.Enum))
+                and not isinstance(pandas_dtype, pd_CategoricalDtype)
+            ):
+                # narwhals' `cat` namespace only works on pandas CategoricalDtype, not on Arrow dictionaries
+                bad_types[col] = pandas_dtype
     if bad_types:
+        allowed = "int, float, bool, categorical or enum" if allow_categorical else "int, float or bool"
         raise ValueError(
-            f"DataFrame dtypes must be int, float, bool, categorical or enum.\n"
-            f"Fields with bad dtypes: {', '.join(f'{col}: {dtype}' for col, dtype in bad_types.items())}"
+            f"{name} dtypes must be {allowed}.\n"
+            f"Columns with bad dtypes: {', '.join(f'{col}: {dtype}' for col, dtype in bad_types.items())}"
         )
 
 
@@ -761,7 +817,6 @@ def _pandas_to_numpy(
     data: pd_DataFrame,
     target_dtype: "np.typing.DTypeLike",
 ) -> np.ndarray:
-    _check_for_bad_pandas_dtypes(data.dtypes)
     try:
         # most common case (no nullable dtypes)
         return data.to_numpy(dtype=target_dtype, copy=False)
@@ -775,6 +830,39 @@ def _pandas_df_to_numpy(data: pd_DataFrame) -> np.ndarray:
     df_dtypes.append(np.float32)
     target_dtype = np.result_type(*df_dtypes)
     return _pandas_to_numpy(data, target_dtype=target_dtype)
+
+
+def _is_single_float_block(data: pd_DataFrame) -> bool:
+    """Return True if the DataFrame is stored as a single float32 or float64 block.
+
+    Uses the private ``_mgr.nblocks``; returns False if a future pandas removes it.
+    """
+    dtypes = set(data.dtypes)
+    is_single_block = getattr(getattr(data, "_mgr", None), "nblocks", None) == 1
+    return is_single_block and len(dtypes) == 1 and next(iter(dtypes)) in (np.float32, np.float64)
+
+
+@cache
+def _warn_pandas_without_pyarrow() -> None:
+    _log_warning("pandas DataFrame is copied into a dense NumPy array. Install `lightgbm[arrow]` to avoid this copy.")
+
+
+def _use_numpy_for_pandas(data: pd_DataFrame) -> bool:
+    """Return True if a pandas DataFrame should be converted with NumPy instead of the Arrow C stream.
+
+    NumPy is used when a dtype can't go through Arrow, when ``to_numpy()`` is a zero-copy view (a single float block),
+    or when pyarrow isn't installed. Otherwise ``to_numpy()`` would make a dense copy.
+    """
+    # SparseDtype can't be exported through the Arrow C stream: https://github.com/narwhals-dev/narwhals/issues/3722
+    # float16 isn't supported by the Arrow reader in src/arrow/array.hpp
+    if any(isinstance(dtype, pd_SparseDtype) or dtype == np.float16 for dtype in set(data.dtypes)):
+        return True
+    if _is_single_float_block(data):
+        return True
+    if not _pyarrow_installed():
+        _warn_pandas_without_pyarrow()
+        return True
+    return False
 
 
 def _categorical_code_dtype(num_categories: int, *, is_pandas: bool) -> Any:
@@ -802,7 +890,7 @@ def _data_from_narwhals(
     # validation
     if len(data.shape) != 2 or data.shape[0] < 1:
         raise ValueError("Input data must be 2 dimensional and non empty.")
-    _check_for_bad_narwhals_dtypes(data)
+    _check_for_bad_narwhals_dtypes(data, name="DataFrame", allow_categorical=True)
 
     # determine feature names
     if feature_name == "auto":
@@ -1191,9 +1279,7 @@ class _InnerPredictor:
                 num_iteration=num_iteration,
                 predict_type=predict_type,
             )
-        elif isinstance(data, pd_DataFrame):
-            # NumPy-backed frames can use this path without converting through Arrow, avoiding conversion overhead
-            # when their data is contiguous. pandas SparseDtype also cannot be exported through Arrow's C-stream.
+        elif isinstance(data, pd_DataFrame) and _use_numpy_for_pandas(data):
             preds, nrow = self.__pred_for_np2d(
                 mat=_pandas_df_to_numpy(data),
                 start_iteration=start_iteration,
@@ -1719,7 +1805,7 @@ class _InnerPredictor:
         out_num_preds = ctypes.c_int64(0)
 
         # Export narwhals DataFrame to Arrow and run prediction
-        pycapsule = data.__arrow_c_stream__()
+        pycapsule = _arrow_c_stream(data)
         _safe_call(
             _LIB.LGBM_BoosterPredictForArrowStream(
                 self._handle,
@@ -2223,7 +2309,7 @@ class Dataset:
             self.__init_from_csc(csc=data, params_str=params_str, ref_dataset=ref_dataset)
         elif isinstance(data, np.ndarray):
             self.__init_from_np2d(mat=data, params_str=params_str, ref_dataset=ref_dataset)
-        elif isinstance(data, pd_DataFrame):
+        elif isinstance(data, pd_DataFrame) and _use_numpy_for_pandas(data):
             self.__init_from_np2d(mat=_pandas_df_to_numpy(data), params_str=params_str, ref_dataset=ref_dataset)
         elif nwd.is_into_dataframe(data):
             self.__init_from_narwhals(data=nw.from_native(data), params_str=params_str, ref_dataset=ref_dataset)
@@ -2512,7 +2598,7 @@ class Dataset:
     ) -> "Dataset":
         """Initialize data from a narwhals DataFrame."""
         # Export narwhals DataFrame to Arrow
-        pycapsule = data.__arrow_c_stream__()
+        pycapsule = _arrow_c_stream(data)
 
         # Create dataset
         self._handle = ctypes.c_void_p()
@@ -2879,6 +2965,12 @@ class Dataset:
             )
             return self
 
+        if nwd.is_into_dataframe(data) or nwd.is_into_series(data):
+            nw_data = nw.from_native(data, allow_series=True)
+            if isinstance(nw_data, nw.Series):
+                nw_data = nw_data.to_frame()
+            _check_for_bad_narwhals_dtypes(nw_data, name=field_name, allow_categorical=False)
+
         # If the data is Arrow, we can just pass it to C
         if (nwd.is_into_dataframe(data) or nwd.is_into_series(data)) and not isinstance(
             data, (pd_DataFrame, pd_Series)
@@ -3156,12 +3248,8 @@ class Dataset:
             if isinstance(label, pd_DataFrame):
                 if len(label.columns) > 1:
                     raise ValueError("DataFrame for label cannot have multiple columns")
-                label_array = np.ravel(_pandas_to_numpy(label, target_dtype=np.float32))
-            elif (nwd.is_into_dataframe(label) or nwd.is_into_series(label)) and not isinstance(label, pd_Series):
-                label_array = label
-            else:
-                label_array = _list_to_1d_numpy(data=label, dtype=np.float32, name="label")
-            self.set_field("label", label_array)
+                label = label.iloc[:, 0]
+            self.set_field("label", label)
             self.label = self.get_field("label")  # original values can be modified at cpp side
         return self
 
@@ -3198,8 +3286,6 @@ class Dataset:
 
         # Set field
         if self._handle is not None and weight is not None:
-            if isinstance(weight, pd_Series) or not nwd.is_into_series(weight):
-                weight = _list_to_1d_numpy(data=weight, dtype=np.float32, name="weight")
             self.set_field("weight", weight)
             self.weight = self.get_field("weight")  # original values can be modified at cpp side
         return self
@@ -3260,8 +3346,6 @@ class Dataset:
         """  # noqa: DOC105
         self.group = group
         if self._handle is not None and group is not None:
-            if isinstance(group, pd_Series) or not nwd.is_into_series(group):
-                group = _list_to_1d_numpy(data=group, dtype=np.int32, name="group")
             self.set_field("group", group)
             # original values can be modified at cpp side
             constructed_group = self.get_field("group")
@@ -3287,8 +3371,6 @@ class Dataset:
         """  # noqa: DOC105
         self.position = position
         if self._handle is not None and position is not None:
-            if isinstance(position, pd_Series) or not nwd.is_into_series(position):
-                position = _list_to_1d_numpy(data=position, dtype=np.int32, name="position")
             self.set_field("position", position)
             self.position = self.get_field("position")  # original values can be modified at cpp side
         return self
@@ -3611,33 +3693,22 @@ class Dataset:
                     self.data = np.hstack((self.data, other.data))
                 elif isinstance(other.data, scipy.sparse.spmatrix):
                     self.data = np.hstack((self.data, other.data.toarray()))
-                elif isinstance(other.data, pd_DataFrame):
-                    self.data = np.hstack((self.data, other.data.values))
+                elif nwd.is_into_dataframe(other.data):
+                    self.data = np.hstack((self.data, nw.from_native(other.data).to_numpy()))
                 else:
                     self.data = None
             elif isinstance(self.data, scipy.sparse.spmatrix):
                 sparse_format = self.data.getformat()
                 if isinstance(other.data, (np.ndarray, scipy.sparse.spmatrix)):
                     self.data = scipy.sparse.hstack((self.data, other.data), format=sparse_format)
-                elif isinstance(other.data, pd_DataFrame):
-                    self.data = scipy.sparse.hstack((self.data, other.data.values), format=sparse_format)
-                else:
-                    self.data = None
-            elif isinstance(self.data, pd_DataFrame):
-                if not PANDAS_INSTALLED:
-                    raise LightGBMError(
-                        "Cannot add features to DataFrame type of raw data "
-                        "without pandas installed. "
-                        "Install pandas and restart your session."
+                elif nwd.is_into_dataframe(other.data):
+                    self.data = scipy.sparse.hstack(
+                        (self.data, nw.from_native(other.data).to_numpy()), format=sparse_format
                     )
-                if isinstance(other.data, np.ndarray):
-                    self.data = concat((self.data, pd_DataFrame(other.data)), axis=1, ignore_index=True)
-                elif isinstance(other.data, scipy.sparse.spmatrix):
-                    self.data = concat((self.data, pd_DataFrame(other.data.toarray())), axis=1, ignore_index=True)
-                elif isinstance(other.data, pd_DataFrame):
-                    self.data = concat((self.data, other.data), axis=1, ignore_index=True)
                 else:
                     self.data = None
+            elif nwd.is_into_dataframe(self.data):
+                self.data = _hstack_dataframe(nw.from_native(self.data), other.data, self.get_feature_name())
             else:
                 self.data = None
         if self.data is None:

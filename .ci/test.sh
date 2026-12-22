@@ -113,12 +113,11 @@ if [[ $TASK == "if-else" ]]; then
 fi
 
 PYTHON_ENV_MANAGER="conda"
-if [[ "${PYTHON_VERSION}" == "3.11" ]]; then
+if [[ -n "${CI_PIXI_ENV:-}" ]]; then
     PYTHON_ENV_MANAGER="pixi"
-    CI_PIXI_ENV="py311"
 fi
 
-# 'pixi' is used for end-of-life Python versions
+# 'pixi' is used for environments with locked dependencies (e.g. end-of-life Python)
 if [[ "${PYTHON_ENV_MANAGER}" == "pixi" ]]; then
     eval "$(pixi shell-hook --locked -e "${CI_PIXI_ENV}")"
 else
@@ -147,6 +146,19 @@ PYTEST_ARGS=(
     --cov-fail-under=75
 )
 SITE_PACKAGES=$(python -c "import sysconfig; print(sysconfig.get_paths()['platlib'])")
+
+# Support for Macs w/ Intel chips is gradually ending across repackagers and CI services
+# (ref: https://github.com/lightgbm-org/LightGBM/issues/7412).
+#
+# Dask tests here take a long time (ref: https://github.com/lightgbm-org/LightGBM/issues/7295).
+#
+# Skipping those tests, to reduce the maintenance burden for that platform. Intel-mac-specific
+# Dask issues in this project are possible, but they'd be surprising.
+if [[ $OS_NAME == "macos" ]] && [[ $ARCH == "x86_64" ]]; then
+    PYTEST_ARGS+=(
+        --ignore=./tests/python_package_test/test_dask.py
+    )
+fi
 
 if [[ $TASK == "sdist" ]]; then
     sh ./build-python.sh sdist || exit 1
