@@ -1,0 +1,7 @@
+# Additional patterns that trigger R CI
+
+\.github/ci-trigger-patterns/r\.txt
+\.github/workflows/r_package\.yml
+build-cran-package\.sh
+build_r\.R
+R-package/.*
