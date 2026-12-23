@@ -140,12 +140,176 @@ fi
 
 cd "${BUILD_DIRECTORY}"
 
+SITE_PACKAGES=$(python -c "import sysconfig; print(sysconfig.get_paths()['platlib'])")
+
+# set default device
+# TODO: remove this as part of https://github.com/lightgbm-org/LightGBM/issues/7281
+if [[ $TASK == "gpu" ]]; then
+    sed -i'.bak' 's/std::string device_type = "cpu";/std::string device_type = "gpu";/' ./include/LightGBM/config.h
+    grep -q 'std::string device_type = "gpu"' ./include/LightGBM/config.h || exit 1  # make sure that changes were really done
+elif [[ $TASK == "cuda" ]]; then
+    sed -i'.bak' 's/std::string device_type = "cpu";/std::string device_type = "cuda";/' ./include/LightGBM/config.h
+    grep -q 'std::string device_type = "cuda"' ./include/LightGBM/config.h || exit 1  # make sure that changes were really done
+    # by default ``gpu_use_dp=false`` for efficiency. change to ``true`` here for exact results in ci tests
+    sed -i'.bak' 's/gpu_use_dp = false;/gpu_use_dp = true;/' ./include/LightGBM/config.h
+    grep -q 'gpu_use_dp = true' ./include/LightGBM/config.h || exit 1  # make sure that changes were really done
+fi
+
+# --- build ---#
+echo ""
+echo "building package(s)..."
+echo ""
+if [[ $TASK == "sdist" ]] || [[ $METHOD == "pip"]]; then
+    BUILD_PYTHON_FLAGS+=(sdist)
+elif [[ $TASK == "bdist" ]] || [[ $METHOD == "wheel" ]]; then
+    BUILD_PYTHON_FLAGS+=(bdist_wheel)
+fi
+
+if [[ $TASK == "cuda" ]]; then
+    BUILD_PYTHON_FLAGS+=(--cuda)
+elif [[ $TASK == "gpu" ]]; then
+    BUILD_PYTHON_FLAGS+=(--gpu)
+fi
+
+if [[ $TASK == "bdist" ]] && [[ $OS_NAME != "macos" ]] && [[ "${ARCH}" != "ppc64le" ]]; then
+    BUILD_PYTHON_FLAGS+=(--integrated-opencl)
+fi
+
+if [[ $METHOD == "source" ]]; then
+    cmake_args=()
+    if [[ $TASK == "cuda" ]]; then
+        # we want at least 1 CI job testing that manual override of CMAKE_CUDA_ARCHITECTURES works
+        cmake_args+=(
+            -DUSE_CUDA=ON
+            -DCMAKE_CUDA_ARCHITECTURES="native"
+        )
+    fi
+    if [[ $TASK == "gpu" ]]; then
+        cmake_args+=(
+            -DUSE_GPU=ON
+        )
+    fi
+    if [[ $TASK == "mpi" ]]; then
+        cmake_args+=(
+            -DUSE_DEBUG=ON
+            -DUSE_MPI=ON
+        )
+    fi
+    cmake -B build -S . "${cmake_args[@]}"
+    # targets:
+    #
+    #   _lightgbm = lib_lightgbm.{dylib,so}
+    #   _ lightgbm = the CLI (for distributed tests)
+    #
+    cmake --build build --target _lightgbm lightgbm -j4 || exit 1
+    BUILD_PYTHON_FLAGS+=(--precompile)
+fi
+
+sh build-python.sh "${BUILD_PYTHON_FLAGS[@]}"
+
+if [[ $OS_NAME == "linux" ]] && [[ $TASK == "bdist" ]]; then
+    # print some debugging logs about the wheel's GLIBC version and dependencies on shared libraries
+    pip install 'auditwheel>=6.5.1'
+    auditwheel show ./dist/lightgbm*.whl
+
+    # pass through 'auditwheel repair' to set the appropriate wheel tags.
+    #
+    # intentionally avoid vendoring libgomp, to reduce the risk of multiple OpenMP libraries
+    # being loaded in the same process.
+    auditwheel repair \
+        --exclude 'libgomp.so*' \
+        --lib-sdir '' \
+        --wheel-dir dist-fixed/ \
+        ./dist/lightgbm*.whl
+
+    # overwrite the original wheel with the new one
+    rm ./dist/lightgbm*.whl
+    mv ./dist-fixed/lightgbm*.whl ./dist
+fi
+
+sh .ci/check-python-dists.sh ./dist || exit 1
+echo ""
+echo "done building package(s)"
+echo ""
+
+if [[ $PRODUCES_ARTIFACTS == "true" ]]; then
+    echo ""
+    echo "preparing artifacts..."
+    echo ""
+
+    # Python package
+    if [[ $TASK == "sdist" ]]; then
+        cp "./dist/lightgbm-${LGB_VER}.tar.gz" "${BUILD_ARTIFACTSTAGINGDIRECTORY}" || exit 1
+    elif [[ $OS_NAME == "macos" ]]; then
+        cp "$(echo "dist/lightgbm-${LGB_VER}-py3-none-macosx"*.whl)" "${BUILD_ARTIFACTSTAGINGDIRECTORY}" || exit 1
+    elif [[ $OS_NAME == "linux" ]]; then
+        # hard-code expected tag so CI will fail if 'auditwheel repair' has a surprising result (e.g. newer
+        # manylinux tag than we intended)
+        if [[ $ARCH == "x86_64" ]]; then
+            PLATFORM="manylinux_2_27_x86_64.manylinux_2_28_x86_64"
+        elif [[ $ARCH == "ppc64le" ]]; then
+            PLATFORM="manylinux_2_27_ppc64le.manylinux_2_28_ppc64le"
+        else
+            PLATFORM="manylinux2014_aarch64.manylinux_2_17_aarch64"
+        fi
+        cp "dist/lightgbm-${LGB_VER}-py3-none-${PLATFORM}.whl" "${BUILD_ARTIFACTSTAGINGDIRECTORY}" || exit 1
+    fi
+
+    # shared library and CLI
+    if [[ $TASK == "regular" ]]; then
+        if [[ $OS_NAME == "macos" ]]; then
+            cp ./lib_lightgbm.dylib "${BUILD_ARTIFACTSTAGINGDIRECTORY}/lib_lightgbm.dylib"
+        else
+            if [[ $COMPILER == "gcc" ]]; then
+                objdump -T ./lib_lightgbm.so > ./objdump.log || exit 1
+                ./.ci/check-dynamic-dependencies.sh ./objdump.log || exit 1
+            fi
+            cp ./lib_lightgbm.so "${BUILD_ARTIFACTSTAGINGDIRECTORY}/lib_lightgbm.so"
+        fi
+    fi
+    echo ""
+    echo "done preparing artifacts"
+    echo ""
+fi
+
+# --- install ---#
+echo ""
+echo "installing the Python package..."
+echo ""
+PIP_INSTALL_ARGS=(
+    -v
+    --no-deps
+)
+if [[ $METHOD == "pip" ]]; then
+    if [[ $TASK == "cuda" ]]; then
+        PIP_INSTALL_ARGS+=(
+            --config-settings=cmake.define.USE_CUDA=ON
+        )
+    elif [[ $TASK == "gpu" ]]; then
+        PIP_INSTALL_ARGS+=(
+            --config-settings=cmake.define.USE_GPU=ON
+        )
+    elif [[ $TASK == "mpi" ]]; then
+        PIP_INSTALL_ARGS+=(
+            --config-settings=cmake.define.USE_MPI=ON
+        )
+    fi
+fi
+
+pip install "${PIP_INSTALL_ARGS[@]}" ./dist/* || exit 1
+./.ci/check-abi.sh "${SITE_PACKAGES}"/lightgbm/lib/lib_lightgbm.* || exit 1
+
+echo ""
+echo "done installing the Python package"
+echo ""
+
+# --- test --- #
+
 PYTEST_ARGS=(
     -ra
     --cov=lightgbm
     --cov-fail-under=75
 )
-SITE_PACKAGES=$(python -c "import sysconfig; print(sysconfig.get_paths()['platlib'])")
 
 # Support for Macs w/ Intel chips is gradually ending across repackagers and CI services
 # (ref: https://github.com/lightgbm-org/LightGBM/issues/7412).
@@ -159,6 +323,43 @@ if [[ $OS_NAME == "macos" ]] && [[ $ARCH == "x86_64" ]]; then
         --ignore=./tests/python_package_test/test_dask.py
     )
 fi
+
+if [[ $OS_NAME == "linux" ]] && [[ $TASK == "bdist" ]] && [[ "${ARCH}" != "ppc64le" ]]; then
+    # Make sure we can do both CPU and GPU; see tests/python_package_test/test_dual.py
+    export LIGHTGBM_TEST_DUAL_CPU_GPU=1
+fi
+
+
+if [[ $TASK == "gpu" ]] && [[ $METHOD == "pip" ]]; then
+    pip install \
+      "${PIP_INSTALL_ARGS[@]}" \
+      --config-settings=cmake.define.USE_GPU=ON \
+      "./dist/lightgbm-${LGB_VER}.tar.gz" \
+    || exit 1
+elif 
+fi
+
+
+
+    if [[ $OS_NAME == "macos" ]]; then
+        sh ./build-python.sh bdist_wheel || exit 1
+        sh .ci/check-python-dists.sh ./dist || exit 1
+        if [[ $PRODUCES_ARTIFACTS == "true" ]]; then
+            cp "$(echo "dist/lightgbm-${LGB_VER}-py3-none-macosx"*.whl)" "${BUILD_ARTIFACTSTAGINGDIRECTORY}" || exit 1
+        fi
+    else
+        BUILD_PYTHON_FLAGS=()
+        if [[ "${ARCH}" != "ppc64le" ]]; then
+            BUILD_PYTHON_FLAGS+=(--integrated-opencl)
+        fi
+
+
+# --- (maybe) collect artifacts ---#
+
+# --- install ---#
+
+# --- test ---#
+
 
 if [[ $TASK == "sdist" ]]; then
     sh ./build-python.sh sdist || exit 1
@@ -218,10 +419,6 @@ elif [[ $TASK == "bdist" ]]; then
             fi
             cp "dist/lightgbm-${LGB_VER}-py3-none-${PLATFORM}.whl" "${BUILD_ARTIFACTSTAGINGDIRECTORY}" || exit 1
         fi
-        if [[ "${ARCH}" != "ppc64le" ]]; then
-            # Make sure we can do both CPU and GPU; see tests/python_package_test/test_dual.py
-            export LIGHTGBM_TEST_DUAL_CPU_GPU=1
-        fi
     fi
     pip install -v --no-deps ./dist/*.whl || exit 1
     ./.ci/check-abi.sh "${SITE_PACKAGES}"/lightgbm/lib/lib_lightgbm.* || exit 1
@@ -230,8 +427,6 @@ elif [[ $TASK == "bdist" ]]; then
 fi
 
 if [[ $TASK == "gpu" ]]; then
-    sed -i'.bak' 's/std::string device_type = "cpu";/std::string device_type = "gpu";/' ./include/LightGBM/config.h
-    grep -q 'std::string device_type = "gpu"' ./include/LightGBM/config.h || exit 1  # make sure that changes were really done
     if [[ $METHOD == "pip" ]]; then
         sh ./build-python.sh sdist || exit 1
         sh .ci/check-python-dists.sh ./dist || exit 1
@@ -255,11 +450,6 @@ if [[ $TASK == "gpu" ]]; then
         cmake -B build -S . -DUSE_GPU=ON
     fi
 elif [[ $TASK == "cuda" ]]; then
-    sed -i'.bak' 's/std::string device_type = "cpu";/std::string device_type = "cuda";/' ./include/LightGBM/config.h
-    grep -q 'std::string device_type = "cuda"' ./include/LightGBM/config.h || exit 1  # make sure that changes were really done
-    # by default ``gpu_use_dp=false`` for efficiency. change to ``true`` here for exact results in ci tests
-    sed -i'.bak' 's/gpu_use_dp = false;/gpu_use_dp = true;/' ./include/LightGBM/config.h
-    grep -q 'gpu_use_dp = true' ./include/LightGBM/config.h || exit 1  # make sure that changes were really done
     if [[ $METHOD == "pip" ]]; then
         sh ./build-python.sh sdist || exit 1
         sh ./.ci/check-python-dists.sh ./dist || exit 1
@@ -314,12 +504,6 @@ else
     cmake -B build -S .
 fi
 
-# targets:
-#
-#   _lightgbm = lib_lightgbm.{dylib,so}
-#   _ lightgbm = the CLI (for distributed tests)
-#
-cmake --build build --target _lightgbm lightgbm -j4 || exit 1
 
 sh ./build-python.sh install --precompile || exit 1
 
