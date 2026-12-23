@@ -4458,6 +4458,30 @@ def test_force_split_with_feature_fraction(tmp_path):
         assert tree_structure["split_feature"] == 0
 
 
+@pytest.mark.skipif(not BuildInfo.has_cuda, reason="Requires CUDA")
+@pytest.mark.parametrize("other_rate", [0.1, 0.4])
+def test_cuda_goss_after_warmup(other_rate):
+    # Each leaf has a single class, so its Newton update is independent of which rows GOSS samples.
+    y = (np.arange(500) % 4 == 0).astype(int)
+    X = y.reshape(-1, 1)
+    params = {
+        "objective": "binary",
+        "data_sample_strategy": "goss",
+        "other_rate": other_rate,
+        "learning_rate": 0.1,
+        "num_leaves": 2,
+        "num_threads": 1,
+    }
+    cpu = lgb.train({**params, "device_type": "cpu"}, lgb.Dataset(X, label=y), num_boost_round=15)
+    cuda = lgb.train({**params, "device_type": "cuda"}, lgb.Dataset(X, label=y), num_boost_round=15)
+
+    trees = cuda.dump_model()["tree_info"]
+    assert len(trees) == 15
+    assert trees[9]["tree_structure"]["internal_count"] == len(y)
+    assert 0 < trees[10]["tree_structure"]["internal_count"] < len(y)
+    np.testing.assert_allclose(cuda.predict(X), cpu.predict(X), rtol=1e-5)
+
+
 def test_goss_boosting_and_strategy_equivalent():
     X, y = make_synthetic_regression(n_samples=10_000, n_features=10, n_informative=5, random_state=42)
     X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.1, random_state=42)
