@@ -37,9 +37,6 @@ if [[ $OS_NAME == "macos" ]]; then
     else  # gcc
         brew install 'gcc@14'
     fi
-    if [[ $TASK == "mpi" ]]; then
-        brew install open-mpi
-    fi
     if [[ $TASK == "swig" ]]; then
         if [[ "${ARCH}" == "x86_64" ]]; then
             "$(dirname "$0")/install-swig-macos.sh" "${CI_CACHE_DIR}/swig"
@@ -179,12 +176,6 @@ else  # Linux
             )
         else
             echo "libnccl-dev already installed"
-        fi
-        if [[ $COMPILER == "clang" ]]; then
-            APT_INSTALL_PACKAGES+=(
-                clang
-                libomp-dev
-            )
         fi
         apt-get install --no-install-recommends -y \
           "${APT_INSTALL_PACKAGES[@]}"
