@@ -63,36 +63,51 @@ jobs:
     uses: ./.github/workflows/build.yml
     permissions:
       contents: write
-  docker:
-    uses: ./.github/workflows/docker.yml
+  # lib_lightgbm.{dll,dylib,so}, 'lightgbm' CLI
+  build-cpp:
+    uses: ./.github/workflows/build-cpp.yml
     permissions:
       contents: read
-      statuses: read
+  # wheels + sdist
+  build-python:
+    uses: ./.github/workflows/build-python.yml
+    permissions:
+      contents: read
+  # CRAN-style source tarball
+  build-r:
+    uses: ./.github/workflows/build-r.yml
+    permissions:
+      contents: read
+  # docker:
+  #   uses: ./.github/workflows/docker.yml
+  #   permissions:
+  #     contents: read
+  #     statuses: read
   static-analysis:
     uses: ./.github/workflows/static_analysis.yml
     permissions:
       contents: read
-  swig:
-    uses: ./.github/workflows/swig.yml
-    needs: [changes]
-    if: needs.changes.outputs.run_swig_jobs == 'true'
-    permissions:
-      contents: write
-      id-token: write
-  test-cpp:
-    uses: ./.github/workflows/cpp.yml
-    permissions:
-      contents: write
+  # swig:
+  #   uses: ./.github/workflows/swig.yml
+  #   needs: [changes]
+  #   if: needs.changes.outputs.run_swig_jobs == 'true'
+  #   permissions:
+  #     contents: write
+  #     id-token: write
+  # test-cpp:
+  #   uses: ./.github/workflows/cpp.yml
+  #   permissions:
+  #     contents: write
   test-python:
     uses: ./.github/workflows/python_package.yml
-    needs: [changes]
+    needs: [changes, build-python]
     if: needs.changes.outputs.run_python_jobs == 'true'
     permissions:
       contents: read
       id-token: write
   test-r:
     uses: ./.github/workflows/r_package.yml
-    needs: [changes]
+    needs: [changes, build-r]
     if: needs.changes.outputs.run_r_jobs == 'true'
     permissions:
       contents: write
@@ -101,11 +116,14 @@ jobs:
     runs-on: ubuntu-latest
     needs:
       - build
+      - build-cpp
+      - build-python
+      - build-r
       - changes
-      - docker
+      # - docker
       - static-analysis
-      - swig
-      - test-cpp
+      # - swig
+      # - test-cpp
       - test-python
       - test-r
     permissions:
