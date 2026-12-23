@@ -71,4 +71,4 @@ importFrom(utils,
   modifyList,
   read.delim
 )
-useDynLib(lightgbm , .registration = TRUE)
+useDynLib(lightgbm , .forceSymbols = TRUE, .registration = TRUE)
