@@ -33,7 +33,6 @@ import scipy.sparse
 from .compat import (
     PANDAS_INSTALLED,
     _pyarrow_installed,
-    concat,
     pd_CategoricalDtype,
     pd_DataFrame,
     pd_Series,
@@ -403,7 +402,8 @@ def _extract_arrow_stream_capsule_pointer(pycapsule: object) -> ctypes.c_void_p:
     return ctypes.c_void_p(_pycapsule_get_pointer(pycapsule, b"arrow_array_stream"))
 
 
-def _arrow_c_stream(data: nw.DataFrame) -> Any:
+def _arrow_exportable(data: nw.DataFrame) -> Any:
+    """Return an object exporting the columns of ``data`` through the Arrow PyCapsule interface."""
     if data.implementation.is_pandas():
         try:
             import pyarrow as pa  # noqa: PLC0415
@@ -411,8 +411,48 @@ def _arrow_c_stream(data: nw.DataFrame) -> Any:
             raise ImportError("pandas Arrow export requires pyarrow. Install `lightgbm[arrow]`.") from err
 
         # pandas' own Arrow export adds a non-default index as a column, which would be read as a feature
-        return pa.Table.from_pandas(data.to_native(), preserve_index=False).__arrow_c_stream__()
-    return data.__arrow_c_stream__()
+        return pa.Table.from_pandas(data.to_native(), preserve_index=False)
+    return data
+
+
+def _arrow_c_stream(data: nw.DataFrame) -> Any:
+    return _arrow_exportable(data).__arrow_c_stream__()
+
+
+def _to_backend(data: nw.DataFrame, backend: nw.Implementation) -> Optional[nw.DataFrame]:
+    """Convert ``data`` to another DataFrame library through Arrow, or return ``None`` without pyarrow."""
+    if data.implementation is backend:
+        return data
+    if not _pyarrow_installed():
+        _log_warning(
+            "Combining raw data from different DataFrame libraries requires pyarrow. Install `lightgbm[arrow]`."
+        )
+        return None
+    return nw.from_arrow(_arrow_exportable(data), backend=backend.to_native_namespace())
+
+
+def _hstack_dataframe(data: nw.DataFrame, other: Any, names: List[str]) -> Any:
+    """Append the columns of ``other`` to ``data``, keeping the DataFrame library of ``data``.
+
+    The columns of the result are renamed to ``names`` (the feature names of the combined Dataset),
+    because LightGBM only prefixes duplicated feature names, not duplicated column names.
+    Returns ``None`` if ``other`` is of a type that cannot be appended.
+    """
+    backend = data.implementation
+    if nwd.is_into_dataframe(other):
+        other_df = _to_backend(nw.from_native(other), backend)
+        if other_df is None:
+            return None
+    elif isinstance(other, np.ndarray):
+        other_df = nw.from_numpy(other, backend=backend)
+    elif isinstance(other, scipy.sparse.spmatrix):
+        other_df = nw.from_numpy(other.toarray(), backend=backend)
+    else:
+        return None
+    n_cols = data.shape[1]
+    data = data.rename(dict(zip(data.columns, names[:n_cols], strict=True)))
+    other_df = other_df.rename(dict(zip(other_df.columns, names[n_cols:], strict=True)))
+    return nw.concat([data, other_df], how="horizontal").to_native()
 
 
 def _data_to_2d_numpy(
@@ -3653,33 +3693,22 @@ class Dataset:
                     self.data = np.hstack((self.data, other.data))
                 elif isinstance(other.data, scipy.sparse.spmatrix):
                     self.data = np.hstack((self.data, other.data.toarray()))
-                elif isinstance(other.data, pd_DataFrame):
-                    self.data = np.hstack((self.data, other.data.values))
+                elif nwd.is_into_dataframe(other.data):
+                    self.data = np.hstack((self.data, nw.from_native(other.data).to_numpy()))
                 else:
                     self.data = None
             elif isinstance(self.data, scipy.sparse.spmatrix):
                 sparse_format = self.data.getformat()
                 if isinstance(other.data, (np.ndarray, scipy.sparse.spmatrix)):
                     self.data = scipy.sparse.hstack((self.data, other.data), format=sparse_format)
-                elif isinstance(other.data, pd_DataFrame):
-                    self.data = scipy.sparse.hstack((self.data, other.data.values), format=sparse_format)
-                else:
-                    self.data = None
-            elif isinstance(self.data, pd_DataFrame):
-                if not PANDAS_INSTALLED:
-                    raise LightGBMError(
-                        "Cannot add features to DataFrame type of raw data "
-                        "without pandas installed. "
-                        "Install pandas and restart your session."
+                elif nwd.is_into_dataframe(other.data):
+                    self.data = scipy.sparse.hstack(
+                        (self.data, nw.from_native(other.data).to_numpy()), format=sparse_format
                     )
-                if isinstance(other.data, np.ndarray):
-                    self.data = concat((self.data, pd_DataFrame(other.data)), axis=1, ignore_index=True)
-                elif isinstance(other.data, scipy.sparse.spmatrix):
-                    self.data = concat((self.data, pd_DataFrame(other.data.toarray())), axis=1, ignore_index=True)
-                elif isinstance(other.data, pd_DataFrame):
-                    self.data = concat((self.data, other.data), axis=1, ignore_index=True)
                 else:
                     self.data = None
+            elif nwd.is_into_dataframe(self.data):
+                self.data = _hstack_dataframe(nw.from_native(self.data), other.data, self.get_feature_name())
             else:
                 self.data = None
         if self.data is None:
