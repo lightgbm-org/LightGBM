@@ -1,0 +1,20 @@
+#!/bin/bash
+
+set -e -E -u -o pipefail
+
+source "$(dirname "${BASH_SOURCE[0]}")"/test-common.sh
+
+conda create -q -y -n test-env numpy
+
+# shellcheck disable=SC1091
+source activate test-env
+
+cmake -B build -S . || exit 1
+cmake --build build --target lightgbm -j4 || exit 1
+
+cd ./tests/cpp_tests
+../../lightgbm config=train.conf convert_model_language=cpp convert_model=../../src/boosting/gbdt_prediction.cpp
+../../lightgbm config=predict.conf output_result=origin.pred
+../../lightgbm config=predict.conf output_result=ifelse.pred
+
+python test.py

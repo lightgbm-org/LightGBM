@@ -79,15 +79,13 @@ jobs:
         run: |
           export BUILD_DIRECTORY="${GITHUB_WORKSPACE}"
           export COMPILER="${{ matrix.compiler }}"
-          export CONDA="${HOME}/miniforge"
-          export PATH=${CONDA}/bin:${PATH}
           if [[ "${{ matrix.os }}" =~ ^macos ]]; then
               export OS_NAME="macos"
           elif [[ "${{ matrix.os }}" == "ubuntu-latest" ]]; then
               export OS_NAME="linux"
           fi
           $GITHUB_WORKSPACE/.ci/setup.sh
-          $GITHUB_WORKSPACE/.ci/test.sh
+          $GITHUB_WORKSPACE/.ci/test-swig.sh
       - name: Setup and run tests on Windows
         if: startsWith(matrix.os, 'windows')
         shell: pwsh -command ". {0}"

@@ -128,7 +128,11 @@ jobs:
             export IN_UBUNTU_BASE_CONTAINER="true"
           fi
           $GITHUB_WORKSPACE/.ci/setup.sh
-          $GITHUB_WORKSPACE/.ci/test.sh
+          if [[ "${{ matrix.task }}" == "cpp-tests" ]]; then
+            $GITHUB_WORKSPACE/.ci/test-cpp.sh
+          else
+            $GITHUB_WORKSPACE/.ci/test-cpp-if-else.sh
+          fi
       - name: Setup and run tests on Windows
         if: startsWith(matrix.os, 'windows')
         shell: pwsh -command ". {0}"

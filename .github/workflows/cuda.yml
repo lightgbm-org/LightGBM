@@ -100,7 +100,7 @@ jobs:
 
           # build and test
           $GITHUB_WORKSPACE/.ci/setup.sh
-          $GITHUB_WORKSPACE/.ci/test.sh
+          $GITHUB_WORKSPACE/.ci/test-python.sh
   all-cuda-jobs-successful:
     if: always()
     runs-on: ubuntu-latest

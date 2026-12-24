@@ -2,8 +2,8 @@
 
 set -e -E -u -o pipefail
 
-# defaults
-ARCH=$(uname -m)
+# shellcheck disable=SC1091
+source "$(dirname "${BASH_SOURCE[0]}")"/test-common.sh
 
 # set up R environment
 export CRAN_MIRROR="https://cran.rstudio.com"

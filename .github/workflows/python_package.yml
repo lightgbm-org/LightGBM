@@ -55,7 +55,7 @@ jobs:
           export CONDA=\$HOME/miniforge
           export PATH=\$CONDA/bin:\$PATH
           ${{ env.BUILD_DIRECTORY }}/.ci/setup.sh || exit 1
-          ${{ env.BUILD_DIRECTORY }}/.ci/test.sh || exit 1
+          ${{ env.BUILD_DIRECTORY }}/.ci/test-python.sh || exit 1
           EOF
           IMAGE_URI="lightgbm/vsts-agent:manylinux2014_aarch64"
           docker pull "${IMAGE_URI}" || exit 1
@@ -351,7 +351,7 @@ jobs:
           export PATH=${CONDA}/bin:${PATH}
           export PRODUCES_ARTIFACTS="${{ matrix.produces-artifacts }}"
           $GITHUB_WORKSPACE/.ci/setup.sh || exit 1
-          $GITHUB_WORKSPACE/.ci/test.sh || exit 1
+          $GITHUB_WORKSPACE/.ci/test-python.sh || exit 1
       - name: Install OpenCL on Windows
         if: startsWith(matrix.os, 'windows') && (matrix.task == 'bdist') && matrix.setup-conda != 'false'
         shell: pwsh -command ". {0}"

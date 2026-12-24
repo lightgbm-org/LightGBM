@@ -49,7 +49,6 @@ pytest = ">=8.1.1"
 pytest-cov = ">=7.0"
 
 # used to run examples and notebooks in the 'regular' task
-# (conda-based jobs install these in '.ci/test.sh' instead)
 h5py = ">=3.10"
 ipywidgets = ">=8.1.2"
 notebook = ">=7.1.2"
