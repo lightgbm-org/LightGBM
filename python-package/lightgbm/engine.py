@@ -882,11 +882,14 @@ def cv(
                     )
                 )
         except callback.EarlyStopException as earlyStopException:
-            cvbooster.best_iteration = earlyStopException.best_iteration + 1
+            best_round = earlyStopException.best_iteration + 1
+            # Histories only cover new rounds, but prediction includes the initial trees.
+            init_iteration = predictor.current_iteration() if predictor is not None else 0
+            cvbooster.best_iteration = init_iteration + best_round
             for bst in cvbooster.boosters:
                 bst.best_iteration = cvbooster.best_iteration
             for k in results:
-                results[k] = results[k][: cvbooster.best_iteration]
+                results[k] = results[k][:best_round]
             break
 
     if return_cvbooster:
