@@ -195,6 +195,7 @@ class CUDABestSplitFinder {
   bool extra_trees_;
   int extra_seed_;
   bool use_smoothing_;
+  double max_delta_step_;
   double path_smooth_;
   std::vector<cudaStream_t> cuda_streams_;
   // for best split find tasks

@@ -136,6 +136,7 @@ __device__ void FindBestSplitsForLeafKernelInner(
   // input config parameter values
   const double lambda_l1,
   const double lambda_l2,
+  const double max_delta_step,
   const double path_smooth,
   const data_size_t min_data_in_leaf,
   const double min_sum_hessian_in_leaf,
@@ -227,7 +228,7 @@ __device__ void FindBestSplitsForLeafKernelInner(
         double current_gain = CUDALeafSplits::GetSplitGains<USE_L1, USE_SMOOTHING>(
           sum_left_gradient, sum_left_hessian, sum_right_gradient,
           sum_right_hessian, lambda_l1,
-          lambda_l2, path_smooth, left_count, right_count, parent_output);
+          lambda_l2, max_delta_step, path_smooth, left_count, right_count, parent_output);
         // gain with split is worse than without split
         if (current_gain > min_gain_shift) {
           local_gain = current_gain - min_gain_shift;
@@ -251,7 +252,7 @@ __device__ void FindBestSplitsForLeafKernelInner(
         double current_gain = CUDALeafSplits::GetSplitGains<USE_L1, USE_SMOOTHING>(
           sum_left_gradient, sum_left_hessian, sum_right_gradient,
           sum_right_hessian, lambda_l1,
-          lambda_l2, path_smooth, left_count, right_count, parent_output);
+          lambda_l2, max_delta_step, path_smooth, left_count, right_count, parent_output);
         // gain with split is worse than without split
         if (current_gain > min_gain_shift) {
           local_gain = current_gain - min_gain_shift;
@@ -282,9 +283,9 @@ __device__ void FindBestSplitsForLeafKernelInner(
       const double sum_left_hessian = sum_hessians - sum_right_hessian - kEpsilon;
       const data_size_t left_count = num_data - right_count;
       const double left_output = CUDALeafSplits::CalculateSplittedLeafOutput<USE_L1, USE_SMOOTHING>(sum_left_gradient,
-        sum_left_hessian, lambda_l1, lambda_l2, path_smooth, left_count, parent_output);
+        sum_left_hessian, lambda_l1, lambda_l2, max_delta_step, path_smooth, left_count, parent_output);
       const double right_output = CUDALeafSplits::CalculateSplittedLeafOutput<USE_L1, USE_SMOOTHING>(sum_right_gradient,
-        sum_right_hessian, lambda_l1, lambda_l2, path_smooth, right_count, parent_output);
+        sum_right_hessian, lambda_l1, lambda_l2, max_delta_step, path_smooth, right_count, parent_output);
       cuda_best_split_info->left_sum_gradients = sum_left_gradient;
       cuda_best_split_info->left_sum_hessians = sum_left_hessian;
       cuda_best_split_info->left_count = left_count;
@@ -305,9 +306,9 @@ __device__ void FindBestSplitsForLeafKernelInner(
       const double sum_right_hessian = sum_hessians - sum_left_hessian - kEpsilon;
       const data_size_t right_count = num_data - left_count;
       const double left_output = CUDALeafSplits::CalculateSplittedLeafOutput<USE_L1, USE_SMOOTHING>(sum_left_gradient,
-        sum_left_hessian, lambda_l1, lambda_l2, path_smooth, left_count, parent_output);
+        sum_left_hessian, lambda_l1, lambda_l2, max_delta_step, path_smooth, left_count, parent_output);
       const double right_output = CUDALeafSplits::CalculateSplittedLeafOutput<USE_L1, USE_SMOOTHING>(sum_right_gradient,
-        sum_right_hessian, lambda_l1, lambda_l2, path_smooth, right_count, parent_output);
+        sum_right_hessian, lambda_l1, lambda_l2, max_delta_step, path_smooth, right_count, parent_output);
       cuda_best_split_info->left_sum_gradients = sum_left_gradient;
       cuda_best_split_info->left_sum_hessians = sum_left_hessian;
       cuda_best_split_info->left_count = left_count;
@@ -334,6 +335,7 @@ __device__ void FindBestSplitsDiscretizedForLeafKernelInner(
   // input config parameter values
   const double lambda_l1,
   const double lambda_l2,
+  const double max_delta_step,
   const double path_smooth,
   const data_size_t min_data_in_leaf,
   const double min_sum_hessian_in_leaf,
@@ -424,7 +426,7 @@ __device__ void FindBestSplitsDiscretizedForLeafKernelInner(
         double current_gain = CUDALeafSplits::GetSplitGains<USE_L1, USE_SMOOTHING>(
           sum_left_gradient, sum_left_hessian + kEpsilon, sum_right_gradient,
           sum_right_hessian + kEpsilon, lambda_l1,
-          lambda_l2, path_smooth, left_count, right_count, parent_output);
+          lambda_l2, max_delta_step, path_smooth, left_count, right_count, parent_output);
         // gain with split is worse than without split
         if (current_gain > min_gain_shift) {
           local_gain = current_gain - min_gain_shift;
@@ -451,7 +453,7 @@ __device__ void FindBestSplitsDiscretizedForLeafKernelInner(
         double current_gain = CUDALeafSplits::GetSplitGains<USE_L1, USE_SMOOTHING>(
           sum_left_gradient, sum_left_hessian + kEpsilon, sum_right_gradient,
           sum_right_hessian + kEpsilon, lambda_l1,
-          lambda_l2, path_smooth, left_count, right_count, parent_output);
+          lambda_l2, max_delta_step, path_smooth, left_count, right_count, parent_output);
         // gain with split is worse than without split
         if (current_gain > min_gain_shift) {
           local_gain = current_gain - min_gain_shift;
@@ -473,9 +475,9 @@ __device__ void FindBestSplitsDiscretizedForLeafKernelInner(
     cuda_best_split_info->gain = local_gain;
     cuda_best_split_info->default_left = task->assume_out_default_left;
     const double left_output = CUDALeafSplits::CalculateSplittedLeafOutput<USE_L1, USE_SMOOTHING>(sum_left_gradient,
-      sum_left_hessian, lambda_l1, lambda_l2, path_smooth, left_count, parent_output);
+      sum_left_hessian, lambda_l1, lambda_l2, max_delta_step, path_smooth, left_count, parent_output);
     const double right_output = CUDALeafSplits::CalculateSplittedLeafOutput<USE_L1, USE_SMOOTHING>(sum_right_gradient,
-      sum_right_hessian, lambda_l1, lambda_l2, path_smooth, right_count, parent_output);
+      sum_right_hessian, lambda_l1, lambda_l2, max_delta_step, path_smooth, right_count, parent_output);
     cuda_best_split_info->left_sum_gradients = sum_left_gradient;
     cuda_best_split_info->left_sum_hessians = sum_left_hessian;
     cuda_best_split_info->left_sum_of_gradients_hessians = sum_left_gradient_hessian;
@@ -503,6 +505,7 @@ __device__ void FindBestSplitsForLeafKernelCategoricalInner(
   // input config parameter values
   const double lambda_l1,
   const double lambda_l2,
+  const double max_delta_step,
   const double path_smooth,
   const data_size_t min_data_in_leaf,
   const double min_sum_hessian_in_leaf,
@@ -561,7 +564,7 @@ __device__ void FindBestSplitsForLeafKernelCategoricalInner(
             double current_gain = CUDALeafSplits::GetSplitGains<USE_L1, USE_SMOOTHING>(
               sum_other_gradient, sum_other_hessian, grad,
               hess + kEpsilon, lambda_l1,
-              l2, path_smooth, other_count, cnt, parent_output);
+              l2, max_delta_step, path_smooth, other_count, cnt, parent_output);
             if (current_gain > min_gain_shift) {
               local_gain = current_gain;
               threshold_found = true;
@@ -590,9 +593,9 @@ __device__ void FindBestSplitsForLeafKernelCategoricalInner(
       const double sum_right_hessian = sum_hessians - sum_left_hessian;
       const data_size_t right_count = static_cast<data_size_t>(__double2int_rn(sum_right_hessian * cnt_factor));
       const double left_output = CUDALeafSplits::CalculateSplittedLeafOutput<USE_L1, USE_SMOOTHING>(sum_left_gradient,
-        sum_left_hessian, lambda_l1, l2, path_smooth, left_count, parent_output);
+        sum_left_hessian, lambda_l1, l2, max_delta_step, path_smooth, left_count, parent_output);
       const double right_output = CUDALeafSplits::CalculateSplittedLeafOutput<USE_L1, USE_SMOOTHING>(sum_right_gradient,
-        sum_right_hessian, lambda_l1, l2, path_smooth, right_count, parent_output);
+        sum_right_hessian, lambda_l1, l2, max_delta_step, path_smooth, right_count, parent_output);
       cuda_best_split_info->left_sum_gradients = sum_left_gradient;
       cuda_best_split_info->left_sum_hessians = sum_left_hessian;
       cuda_best_split_info->left_count = left_count;
@@ -675,7 +678,7 @@ __device__ void FindBestSplitsForLeafKernelCategoricalInner(
         double current_gain = CUDALeafSplits::GetSplitGains<USE_L1, USE_SMOOTHING>(
           sum_left_gradient, sum_left_hessian, sum_right_gradient,
           sum_right_hessian, lambda_l1,
-          l2, path_smooth, left_count, right_count, parent_output);
+          l2, max_delta_step, path_smooth, left_count, right_count, parent_output);
         // gain with split is worse than without split
         if (current_gain > local_gain) {
           local_gain = current_gain;
@@ -714,7 +717,7 @@ __device__ void FindBestSplitsForLeafKernelCategoricalInner(
         double current_gain = CUDALeafSplits::GetSplitGains<USE_L1, USE_SMOOTHING>(
           sum_left_gradient, sum_left_hessian, sum_right_gradient,
           sum_right_hessian, lambda_l1,
-          l2, path_smooth, left_count, right_count, parent_output);
+          l2, max_delta_step, path_smooth, left_count, right_count, parent_output);
         // gain with split is worse than without split
         if (current_gain > local_gain) {
           local_gain = current_gain;
@@ -753,9 +756,9 @@ __device__ void FindBestSplitsForLeafKernelCategoricalInner(
       const double sum_right_hessian = sum_hessians - sum_left_hessian;
       const data_size_t right_count = static_cast<data_size_t>(__double2int_rn(sum_right_hessian * cnt_factor));
       const double left_output = CUDALeafSplits::CalculateSplittedLeafOutput<USE_L1, USE_SMOOTHING>(sum_left_gradient,
-        sum_left_hessian, lambda_l1, l2, path_smooth, left_count, parent_output);
+        sum_left_hessian, lambda_l1, l2, max_delta_step, path_smooth, left_count, parent_output);
       const double right_output = CUDALeafSplits::CalculateSplittedLeafOutput<USE_L1, USE_SMOOTHING>(sum_right_gradient,
-        sum_right_hessian, lambda_l1, l2, path_smooth, right_count, parent_output);
+        sum_right_hessian, lambda_l1, l2, max_delta_step, path_smooth, right_count, parent_output);
       cuda_best_split_info->left_sum_gradients = sum_left_gradient;
       cuda_best_split_info->left_sum_hessians = sum_left_hessian;
       cuda_best_split_info->left_count = left_count;
@@ -789,6 +792,7 @@ __global__ void FindBestSplitsForLeafKernel(
   const double min_gain_to_split,
   const double lambda_l1,
   const double lambda_l2,
+  const double max_delta_step,
   const double path_smooth,
   const double cat_smooth,
   const double cat_l2,
@@ -823,6 +827,7 @@ __global__ void FindBestSplitsForLeafKernel(
         // input config parameter values
         lambda_l1,
         lambda_l2,
+        max_delta_step,
         path_smooth,
         min_data_in_leaf,
         min_sum_hessian_in_leaf,
@@ -850,6 +855,7 @@ __global__ void FindBestSplitsForLeafKernel(
           // input config parameter values
           lambda_l1,
           lambda_l2,
+          max_delta_step,
           path_smooth,
           min_data_in_leaf,
           min_sum_hessian_in_leaf,
@@ -872,6 +878,7 @@ __global__ void FindBestSplitsForLeafKernel(
           // input config parameter values
           lambda_l1,
           lambda_l2,
+          max_delta_step,
           path_smooth,
           min_data_in_leaf,
           min_sum_hessian_in_leaf,
@@ -911,6 +918,7 @@ __global__ void FindBestSplitsDiscretizedForLeafKernel(
   const double min_gain_to_split,
   const double lambda_l1,
   const double lambda_l2,
+  const double max_delta_step,
   const double path_smooth,
   const double cat_smooth,
   const double cat_l2,
@@ -959,6 +967,7 @@ __global__ void FindBestSplitsDiscretizedForLeafKernel(
             // input config parameter values
             lambda_l1,
             lambda_l2,
+            max_delta_step,
             path_smooth,
             min_data_in_leaf,
             min_sum_hessian_in_leaf,
@@ -985,6 +994,7 @@ __global__ void FindBestSplitsDiscretizedForLeafKernel(
             // input config parameter values
             lambda_l1,
             lambda_l2,
+            max_delta_step,
             path_smooth,
             min_data_in_leaf,
             min_sum_hessian_in_leaf,
@@ -1013,6 +1023,7 @@ __global__ void FindBestSplitsDiscretizedForLeafKernel(
             // input config parameter values
             lambda_l1,
             lambda_l2,
+            max_delta_step,
             path_smooth,
             min_data_in_leaf,
             min_sum_hessian_in_leaf,
@@ -1039,6 +1050,7 @@ __global__ void FindBestSplitsDiscretizedForLeafKernel(
             // input config parameter values
             lambda_l1,
             lambda_l2,
+            max_delta_step,
             path_smooth,
             min_data_in_leaf,
             min_sum_hessian_in_leaf,
@@ -1071,6 +1083,7 @@ __device__ void FindBestSplitsForLeafKernelInner_GlobalMemory(
   // input config parameter values
   const double lambda_l1,
   const double lambda_l2,
+  const double max_delta_step,
   const double path_smooth,
   const data_size_t min_data_in_leaf,
   const double min_sum_hessian_in_leaf,
@@ -1180,7 +1193,7 @@ __device__ void FindBestSplitsForLeafKernelInner_GlobalMemory(
           double current_gain = CUDALeafSplits::GetSplitGains<USE_L1, USE_SMOOTHING>(
             sum_left_gradient, sum_left_hessian, sum_right_gradient,
             sum_right_hessian, lambda_l1,
-            lambda_l2, path_smooth, left_count, right_count, parent_output);
+            lambda_l2, max_delta_step, path_smooth, left_count, right_count, parent_output);
           // gain with split is worse than without split
           if (current_gain > min_gain_shift) {
             local_gain = current_gain - min_gain_shift;
@@ -1208,7 +1221,7 @@ __device__ void FindBestSplitsForLeafKernelInner_GlobalMemory(
           double current_gain = CUDALeafSplits::GetSplitGains<USE_L1, USE_SMOOTHING>(
             sum_left_gradient, sum_left_hessian, sum_right_gradient,
             sum_right_hessian, lambda_l1,
-            lambda_l2, path_smooth, left_count, right_count, parent_output);
+            lambda_l2, max_delta_step, path_smooth, left_count, right_count, parent_output);
           // gain with split is worse than without split
           if (current_gain > min_gain_shift) {
             local_gain = current_gain - min_gain_shift;
@@ -1240,9 +1253,9 @@ __device__ void FindBestSplitsForLeafKernelInner_GlobalMemory(
       const double sum_left_hessian = sum_hessians - sum_right_hessian - kEpsilon;
       const data_size_t left_count = num_data - right_count;
       const double left_output = CUDALeafSplits::CalculateSplittedLeafOutput<USE_L1, USE_SMOOTHING>(sum_left_gradient,
-        sum_left_hessian, lambda_l1, lambda_l2, path_smooth, left_count, parent_output);
+        sum_left_hessian, lambda_l1, lambda_l2, max_delta_step, path_smooth, left_count, parent_output);
       const double right_output = CUDALeafSplits::CalculateSplittedLeafOutput<USE_L1, USE_SMOOTHING>(sum_right_gradient,
-        sum_right_hessian, lambda_l1, lambda_l2, path_smooth, right_count, parent_output);
+        sum_right_hessian, lambda_l1, lambda_l2, max_delta_step, path_smooth, right_count, parent_output);
       cuda_best_split_info->left_sum_gradients = sum_left_gradient;
       cuda_best_split_info->left_sum_hessians = sum_left_hessian;
       cuda_best_split_info->left_count = left_count;
@@ -1265,9 +1278,9 @@ __device__ void FindBestSplitsForLeafKernelInner_GlobalMemory(
       const double sum_right_hessian = sum_hessians - sum_left_hessian - kEpsilon;
       const data_size_t right_count = num_data - left_count;
       const double left_output = CUDALeafSplits::CalculateSplittedLeafOutput<USE_L1, USE_SMOOTHING>(sum_left_gradient,
-        sum_left_hessian, lambda_l1, lambda_l2, path_smooth, left_count, parent_output);
+        sum_left_hessian, lambda_l1, lambda_l2, max_delta_step, path_smooth, left_count, parent_output);
       const double right_output = CUDALeafSplits::CalculateSplittedLeafOutput<USE_L1, USE_SMOOTHING>(sum_right_gradient,
-        sum_right_hessian, lambda_l1, lambda_l2, path_smooth, right_count, parent_output);
+        sum_right_hessian, lambda_l1, lambda_l2, max_delta_step, path_smooth, right_count, parent_output);
       cuda_best_split_info->left_sum_gradients = sum_left_gradient;
       cuda_best_split_info->left_sum_hessians = sum_left_hessian;
       cuda_best_split_info->left_count = left_count;
@@ -1294,6 +1307,7 @@ __device__ void FindBestSplitsForLeafKernelCategoricalInner_GlobalMemory(
   // input config parameter values
   const double lambda_l1,
   const double lambda_l2,
+  const double max_delta_step,
   const double path_smooth,
   const data_size_t min_data_in_leaf,
   const double min_sum_hessian_in_leaf,
@@ -1357,7 +1371,7 @@ __device__ void FindBestSplitsForLeafKernelCategoricalInner_GlobalMemory(
             double current_gain = CUDALeafSplits::GetSplitGains<USE_L1, USE_SMOOTHING>(
               sum_other_gradient, sum_other_hessian, grad,
               hess + kEpsilon, lambda_l1,
-              l2, path_smooth, other_count, cnt, parent_output);
+              l2, max_delta_step, path_smooth, other_count, cnt, parent_output);
             if (current_gain > min_gain_shift) {
               best_threshold = bin;
               local_gain = current_gain - min_gain_shift;
@@ -1387,9 +1401,9 @@ __device__ void FindBestSplitsForLeafKernelCategoricalInner_GlobalMemory(
       const double sum_right_hessian = sum_hessians - sum_left_hessian;
       const data_size_t right_count = static_cast<data_size_t>(__double2int_rn(sum_right_hessian * cnt_factor));
       const double left_output = CUDALeafSplits::CalculateSplittedLeafOutput<USE_L1, USE_SMOOTHING>(sum_left_gradient,
-        sum_left_hessian, lambda_l1, l2, path_smooth, left_count, parent_output);
+        sum_left_hessian, lambda_l1, l2, max_delta_step, path_smooth, left_count, parent_output);
       const double right_output = CUDALeafSplits::CalculateSplittedLeafOutput<USE_L1, USE_SMOOTHING>(sum_right_gradient,
-        sum_right_hessian, lambda_l1, l2, path_smooth, right_count, parent_output);
+        sum_right_hessian, lambda_l1, l2, max_delta_step, path_smooth, right_count, parent_output);
       cuda_best_split_info->left_sum_gradients = sum_left_gradient;
       cuda_best_split_info->left_sum_hessians = sum_left_hessian;
       cuda_best_split_info->left_count = left_count;
@@ -1469,7 +1483,7 @@ __device__ void FindBestSplitsForLeafKernelCategoricalInner_GlobalMemory(
         double current_gain = CUDALeafSplits::GetSplitGains<USE_L1, USE_SMOOTHING>(
           sum_left_gradient, sum_left_hessian, sum_right_gradient,
           sum_right_hessian, lambda_l1,
-          l2, path_smooth, left_count, right_count, parent_output);
+          l2, max_delta_step, path_smooth, left_count, right_count, parent_output);
         // gain with split is worse than without split
         if (current_gain > min_gain_shift) {
           local_gain = current_gain - min_gain_shift;
@@ -1508,7 +1522,7 @@ __device__ void FindBestSplitsForLeafKernelCategoricalInner_GlobalMemory(
         double current_gain = CUDALeafSplits::GetSplitGains<USE_L1, USE_SMOOTHING>(
           sum_left_gradient, sum_left_hessian, sum_right_gradient,
           sum_right_hessian, lambda_l1,
-          l2, path_smooth, left_count, right_count, parent_output);
+          l2, max_delta_step, path_smooth, left_count, right_count, parent_output);
         // gain with split is worse than without split
         if (current_gain > min_gain_shift) {
           local_gain = current_gain - min_gain_shift;
@@ -1549,9 +1563,9 @@ __device__ void FindBestSplitsForLeafKernelCategoricalInner_GlobalMemory(
       const double sum_right_hessian = sum_hessians - sum_left_hessian;
       const data_size_t right_count = static_cast<data_size_t>(__double2int_rn(sum_right_hessian * cnt_factor));
       const double left_output = CUDALeafSplits::CalculateSplittedLeafOutput<USE_L1, USE_SMOOTHING>(sum_left_gradient,
-        sum_left_hessian, lambda_l1, l2, path_smooth, left_count, parent_output);
+        sum_left_hessian, lambda_l1, l2, max_delta_step, path_smooth, left_count, parent_output);
       const double right_output = CUDALeafSplits::CalculateSplittedLeafOutput<USE_L1, USE_SMOOTHING>(sum_right_gradient,
-        sum_right_hessian, lambda_l1, l2, path_smooth, right_count, parent_output);
+        sum_right_hessian, lambda_l1, l2, max_delta_step, path_smooth, right_count, parent_output);
       cuda_best_split_info->left_sum_gradients = sum_left_gradient;
       cuda_best_split_info->left_sum_hessians = sum_left_hessian;
       cuda_best_split_info->left_count = left_count;
@@ -1585,6 +1599,7 @@ __global__ void FindBestSplitsForLeafKernel_GlobalMemory(
   const double min_gain_to_split,
   const double lambda_l1,
   const double lambda_l2,
+  const double max_delta_step,
   const double path_smooth,
   const double cat_smooth,
   const double cat_l2,
@@ -1628,6 +1643,7 @@ __global__ void FindBestSplitsForLeafKernel_GlobalMemory(
         // input config parameter values
         lambda_l1,
         lambda_l2,
+        max_delta_step,
         path_smooth,
         min_data_in_leaf,
         min_sum_hessian_in_leaf,
@@ -1660,6 +1676,7 @@ __global__ void FindBestSplitsForLeafKernel_GlobalMemory(
           // input config parameter values
           lambda_l1,
           lambda_l2,
+          max_delta_step,
           path_smooth,
           min_data_in_leaf,
           min_sum_hessian_in_leaf,
@@ -1685,6 +1702,7 @@ __global__ void FindBestSplitsForLeafKernel_GlobalMemory(
           // input config parameter values
           lambda_l1,
           lambda_l2,
+          max_delta_step,
           path_smooth,
           min_data_in_leaf,
           min_sum_hessian_in_leaf,
@@ -1738,6 +1756,7 @@ __global__ void FindBestSplitsForLeafKernel_GlobalMemory(
     min_gain_to_split_, \
     lambda_l1_, \
     lambda_l2_, \
+    max_delta_step_, \
     path_smooth_, \
     cat_smooth_, \
     cat_l2_, \
@@ -1864,6 +1883,7 @@ void CUDABestSplitFinder::LaunchFindBestSplitsForLeafKernelInner2(LaunchFindBest
     min_gain_to_split_, \
     lambda_l1_, \
     lambda_l2_, \
+    max_delta_step_, \
     path_smooth_, \
     cat_smooth_, \
     cat_l2_, \
