@@ -140,8 +140,6 @@ fi
 
 cd "${BUILD_DIRECTORY}"
 
-SITE_PACKAGES=$(python -c "import sysconfig; print(sysconfig.get_paths()['platlib'])")
-
 # set default device
 # TODO: remove this as part of https://github.com/lightgbm-org/LightGBM/issues/7281
 if [[ $TASK == "gpu" ]]; then
@@ -159,7 +157,7 @@ fi
 echo ""
 echo "building package(s)..."
 echo ""
-if [[ $TASK == "sdist" ]] || [[ $METHOD == "pip"]]; then
+if [[ $TASK == "sdist" ]] || [[ $METHOD == "pip" ]]; then
     BUILD_PYTHON_FLAGS+=(sdist)
 elif [[ $TASK == "bdist" ]] || [[ $METHOD == "wheel" ]]; then
     BUILD_PYTHON_FLAGS+=(bdist_wheel)
@@ -296,6 +294,7 @@ if [[ $METHOD == "pip" ]]; then
     fi
 fi
 
+SITE_PACKAGES=$(python -c "import sysconfig; print(sysconfig.get_paths()['platlib'])")
 pip install "${PIP_INSTALL_ARGS[@]}" ./dist/* || exit 1
 ./.ci/check-abi.sh "${SITE_PACKAGES}"/lightgbm/lib/lib_lightgbm.* || exit 1
 
@@ -304,7 +303,9 @@ echo "done installing the Python package"
 echo ""
 
 # --- test --- #
-
+echo ""
+echo "running tests..."
+echo ""
 PYTEST_ARGS=(
     -ra
     --cov=lightgbm
@@ -329,184 +330,6 @@ if [[ $OS_NAME == "linux" ]] && [[ $TASK == "bdist" ]] && [[ "${ARCH}" != "ppc64
     export LIGHTGBM_TEST_DUAL_CPU_GPU=1
 fi
 
-
-if [[ $TASK == "gpu" ]] && [[ $METHOD == "pip" ]]; then
-    pip install \
-      "${PIP_INSTALL_ARGS[@]}" \
-      --config-settings=cmake.define.USE_GPU=ON \
-      "./dist/lightgbm-${LGB_VER}.tar.gz" \
-    || exit 1
-elif 
-fi
-
-
-
-    if [[ $OS_NAME == "macos" ]]; then
-        sh ./build-python.sh bdist_wheel || exit 1
-        sh .ci/check-python-dists.sh ./dist || exit 1
-        if [[ $PRODUCES_ARTIFACTS == "true" ]]; then
-            cp "$(echo "dist/lightgbm-${LGB_VER}-py3-none-macosx"*.whl)" "${BUILD_ARTIFACTSTAGINGDIRECTORY}" || exit 1
-        fi
-    else
-        BUILD_PYTHON_FLAGS=()
-        if [[ "${ARCH}" != "ppc64le" ]]; then
-            BUILD_PYTHON_FLAGS+=(--integrated-opencl)
-        fi
-
-
-# --- (maybe) collect artifacts ---#
-
-# --- install ---#
-
-# --- test ---#
-
-
-if [[ $TASK == "sdist" ]]; then
-    sh ./build-python.sh sdist || exit 1
-    sh .ci/check-python-dists.sh ./dist || exit 1
-    pip install -v --no-deps "./dist/lightgbm-${LGB_VER}.tar.gz" || exit 1
-    if [[ $PRODUCES_ARTIFACTS == "true" ]]; then
-        cp "./dist/lightgbm-${LGB_VER}.tar.gz" "${BUILD_ARTIFACTSTAGINGDIRECTORY}" || exit 1
-    fi
-    ./.ci/check-abi.sh "${SITE_PACKAGES}"/lightgbm/lib/lib_lightgbm.* || exit 1
-    pytest  "${PYTEST_ARGS[@]}" ./tests/python_package_test || exit 1
-    exit 0
-elif [[ $TASK == "bdist" ]]; then
-    if [[ $OS_NAME == "macos" ]]; then
-        sh ./build-python.sh bdist_wheel || exit 1
-        sh .ci/check-python-dists.sh ./dist || exit 1
-        if [[ $PRODUCES_ARTIFACTS == "true" ]]; then
-            cp "$(echo "dist/lightgbm-${LGB_VER}-py3-none-macosx"*.whl)" "${BUILD_ARTIFACTSTAGINGDIRECTORY}" || exit 1
-        fi
-    else
-        BUILD_PYTHON_FLAGS=()
-        if [[ "${ARCH}" != "ppc64le" ]]; then
-            BUILD_PYTHON_FLAGS+=(--integrated-opencl)
-        fi
-
-        sh ./build-python.sh bdist_wheel "${BUILD_PYTHON_FLAGS[@]}" || exit 1
-
-        # print some debugging logs about the wheel's GLIBC version and dependencies on shared libraries
-        pip install 'auditwheel>=6.5.1'
-        auditwheel show ./dist/lightgbm*.whl
-
-        # pass through 'auditwheel repair' to set the appropriate wheel tags.
-        #
-        # intentionally avoid vendoring libgomp, to reduce the risk of multiple OpenMP libraries
-        # being loaded in the same process.
-        auditwheel repair \
-            --exclude 'libgomp.so*' \
-            --lib-sdir '' \
-            --wheel-dir dist-fixed/ \
-            ./dist/lightgbm*.whl
-
-        # overwrite the original wheel with the new one
-        rm ./dist/lightgbm*.whl
-        mv ./dist-fixed/lightgbm*.whl ./dist
-
-        # check wheel properties
-        sh .ci/check-python-dists.sh ./dist || exit 1
-
-        if [[ $PRODUCES_ARTIFACTS == "true" ]]; then
-            # hard-code expected tag so CI will fail if 'auditwheel repair' has a surprising result (e.g. newer
-            # manylinux tag than we intended)
-            if [[ $ARCH == "x86_64" ]]; then
-                PLATFORM="manylinux_2_27_x86_64.manylinux_2_28_x86_64"
-            elif [[ $ARCH == "ppc64le" ]]; then
-                PLATFORM="manylinux_2_27_ppc64le.manylinux_2_28_ppc64le"
-            else
-                PLATFORM="manylinux2014_aarch64.manylinux_2_17_aarch64"
-            fi
-            cp "dist/lightgbm-${LGB_VER}-py3-none-${PLATFORM}.whl" "${BUILD_ARTIFACTSTAGINGDIRECTORY}" || exit 1
-        fi
-    fi
-    pip install -v --no-deps ./dist/*.whl || exit 1
-    ./.ci/check-abi.sh "${SITE_PACKAGES}"/lightgbm/lib/lib_lightgbm.* || exit 1
-    pytest "${PYTEST_ARGS[@]}" ./tests || exit 1
-    exit 0
-fi
-
-if [[ $TASK == "gpu" ]]; then
-    if [[ $METHOD == "pip" ]]; then
-        sh ./build-python.sh sdist || exit 1
-        sh .ci/check-python-dists.sh ./dist || exit 1
-        pip install \
-            -v \
-            --no-deps \
-            --config-settings=cmake.define.USE_GPU=ON \
-            "./dist/lightgbm-${LGB_VER}.tar.gz" \
-        || exit 1
-        ./.ci/check-abi.sh "${SITE_PACKAGES}"/lightgbm/lib/lib_lightgbm.* || exit 1
-        pytest "${PYTEST_ARGS[@]}" ./tests/python_package_test || exit 1
-        exit 0
-    elif [[ $METHOD == "wheel" ]]; then
-        sh ./build-python.sh bdist_wheel --gpu || exit 1
-        sh ./.ci/check-python-dists.sh ./dist || exit 1
-        pip install -v --no-deps "$(echo "./dist/lightgbm-${LGB_VER}"*.whl)" || exit 1
-        ./.ci/check-abi.sh "${SITE_PACKAGES}"/lightgbm/lib/lib_lightgbm.* || exit 1
-        pytest "${PYTEST_ARGS[@]}" ./tests || exit 1
-        exit 0
-    elif [[ $METHOD == "source" ]]; then
-        cmake -B build -S . -DUSE_GPU=ON
-    fi
-elif [[ $TASK == "cuda" ]]; then
-    if [[ $METHOD == "pip" ]]; then
-        sh ./build-python.sh sdist || exit 1
-        sh ./.ci/check-python-dists.sh ./dist || exit 1
-        pip install \
-            -v \
-            --no-deps \
-            --config-settings=cmake.define.USE_CUDA=ON \
-            "./dist/lightgbm-${LGB_VER}.tar.gz" \
-        || exit 1
-        ./.ci/check-abi.sh "${SITE_PACKAGES}"/lightgbm/lib/lib_lightgbm.* || exit 1
-        pytest "${PYTEST_ARGS[@]}" ./tests/python_package_test || exit 1
-        exit 0
-    elif [[ $METHOD == "wheel" ]]; then
-        sh ./build-python.sh bdist_wheel --cuda || exit 1
-        sh ./.ci/check-python-dists.sh ./dist || exit 1
-        pip install -v --no-deps "$(echo "./dist/lightgbm-${LGB_VER}"*.whl)" || exit 1
-        ./.ci/check-abi.sh "${SITE_PACKAGES}"/lightgbm/lib/lib_lightgbm.* || exit 1
-        pytest "${PYTEST_ARGS[@]}" ./tests || exit 1
-        exit 0
-    elif [[ $METHOD == "source" ]]; then
-        # we want at least 1 CI job testing that manual override of CMAKE_CUDA_ARCHITECTURES works
-        cmake \
-            -B build \
-            -S . \
-            -DUSE_CUDA=ON \
-            -DCMAKE_CUDA_ARCHITECTURES="native"
-    fi
-elif [[ $TASK == "mpi" ]]; then
-    if [[ $METHOD == "pip" ]]; then
-        sh ./build-python.sh sdist || exit 1
-        sh ./.ci/check-python-dists.sh ./dist || exit 1
-        pip install \
-            -v \
-            --no-deps \
-            --config-settings=cmake.define.USE_MPI=ON \
-            "./dist/lightgbm-${LGB_VER}.tar.gz" \
-        || exit 1
-        ./.ci/check-abi.sh "${SITE_PACKAGES}"/lightgbm/lib/lib_lightgbm.* || exit 1
-        pytest "${PYTEST_ARGS[@]}" ./tests/python_package_test || exit 1
-        exit 0
-    elif [[ $METHOD == "wheel" ]]; then
-        sh ./build-python.sh bdist_wheel --mpi || exit 1
-        sh ./.ci/check-python-dists.sh ./dist || exit 1
-        pip install -v --no-deps "$(echo "./dist/lightgbm-${LGB_VER}"*.whl)" || exit 1
-        ./.ci/check-abi.sh "${SITE_PACKAGES}"/lightgbm/lib/lib_lightgbm.* || exit 1
-        pytest "${PYTEST_ARGS[@]}" ./tests || exit 1
-        exit 0
-    elif [[ $METHOD == "source" ]]; then
-        cmake -B build -S . -DUSE_MPI=ON -DUSE_DEBUG=ON
-    fi
-else
-    cmake -B build -S .
-fi
-
-
-sh ./build-python.sh install --precompile || exit 1
-
 # This MPI skip can be removed when those jobs do not use conda.
 # ref: https://github.com/lightgbm-org/LightGBM/issues/7355#issuecomment-5578260518
 if [[ "${TASK}" != "mpi" ]]; then
@@ -519,27 +342,22 @@ fi
 
 python ./.ci/test-imports.py
 
-echo "running tests"
-./.ci/check-abi.sh "${SITE_PACKAGES}"/lightgbm/lib/lib_lightgbm.*
-# The CLI tests launch socket workers directly. MPI needs an MPI launcher.
-# The CUDA job sets device_type=cuda, which only supports the serial tree learner.
-if [[ $TASK == "mpi" || $TASK == "cuda" ]]; then
-    PYTEST_ARGS+=(--ignore=./tests/distributed_tests/test_cli.py)
+if [[ $TASK == "sdist" ]] || [[ $METHOD == "pip" ]]; then
+    pytest  "${PYTEST_ARGS[@]}" ./tests/python_package_test || exit 1
+    echo ""
+    echo "done running tests"
+    echo ""
+    exit 0
+elif [[ $TASK == "bdist" ]] || [[ $METHOD == "wheel" ]]; then
+    pytest  "${PYTEST_ARGS[@]}" ./tests || exit 1
+    echo ""
+    echo "done running tests"
+    echo ""
+    exit 0
 fi
-pytest "${PYTEST_ARGS[@]}" ./tests || exit 1
+
 
 if [[ $TASK == "regular" ]]; then
-    if [[ $PRODUCES_ARTIFACTS == "true" ]]; then
-        if [[ $OS_NAME == "macos" ]]; then
-            cp ./lib_lightgbm.dylib "${BUILD_ARTIFACTSTAGINGDIRECTORY}/lib_lightgbm.dylib"
-        else
-            if [[ $COMPILER == "gcc" ]]; then
-                objdump -T ./lib_lightgbm.so > ./objdump.log || exit 1
-                ./.ci/check-dynamic-dependencies.sh ./objdump.log || exit 1
-            fi
-            cp ./lib_lightgbm.so "${BUILD_ARTIFACTSTAGINGDIRECTORY}/lib_lightgbm.so"
-        fi
-    fi
     cd "$BUILD_DIRECTORY/examples/python-guide"
     sed -i'.bak' '/import lightgbm as lgb/a\
 import matplotlib\
