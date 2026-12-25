@@ -5157,3 +5157,89 @@ def test_equal_predict_from_row_major_and_col_major_data():
     preds_col = bst.predict(X_col)
 
     np.testing.assert_allclose(preds_row, preds_col)
+
+
+def _oob_test_data(objective):
+    if objective == "regression":
+        return (*make_synthetic_regression(n_samples=500), {})
+    if objective == "binary":
+        return (*load_breast_cancer(return_X_y=True), {})
+    return (*load_iris(return_X_y=True), {"num_class": 3})
+
+
+@pytest.mark.parametrize(
+    ("objective", "bagging_fraction", "bagging_freq"),
+    # every objective and every bagging mode once: (0.7, 1) bags by row indices, the others by subset
+    [("regression", 0.7, 1), ("binary", 0.6, 3), ("multiclass", 0.4, 6)],
+)
+def test_rf_oob_prediction(objective, bagging_fraction, bagging_freq):
+    num_trees = 6
+    X, y, extra_params = _oob_test_data(objective)
+    params = {
+        "boosting_type": "rf",
+        "objective": objective,
+        "bagging_fraction": bagging_fraction,
+        "bagging_freq": bagging_freq,
+        "oob_prediction": True,
+        "min_data_in_leaf": 5,
+        "verbose": -1,
+        **extra_params,
+    }
+    bst = lgb.train(params, lgb.Dataset(X, y), num_trees, keep_training_booster=True)
+    raw = bst.oob_predict(raw_score=True).reshape(len(X), -1)
+    has_oob = ~np.isnan(raw).all(axis=1)
+    assert has_oob.mean() > 0.3
+    assert not np.isnan(raw[has_oob]).any()
+    # every OOB prediction is the mean over a non-empty set of trees. Trees that share a bag (bagging_freq > 1)
+    # are either all in this set or all out of it.
+    per_tree = np.stack(
+        [
+            bst.predict(X, start_iteration=i, num_iteration=1, raw_score=True).reshape(len(X), -1)
+            for i in range(num_trees)
+        ]
+    )
+    bags = [list(range(i, min(i + bagging_freq, num_trees))) for i in range(0, num_trees, bagging_freq)]
+    means = [
+        per_tree[[t for bag in itertools.compress(bags, chosen) for t in bag]].mean(axis=0)
+        for chosen in itertools.product([False, True], repeat=len(bags))
+        if any(chosen)
+    ]
+    assert np.isclose(np.stack(means), raw, rtol=0, atol=1e-10).all(axis=2).any(axis=0)[has_oob].all()
+    if bagging_freq == num_trees:
+        # one bag for all trees: the rows that are not in it are the OOB rows
+        bag_size = bst.dump_model()["tree_info"][0]["tree_structure"]["internal_count"]
+        assert (~has_oob).sum() == bag_size
+    expected = {"regression": raw, "binary": logistic_sigmoid(raw), "multiclass": softmax(raw)}[objective]
+    np.testing.assert_allclose(bst.oob_predict().reshape(len(X), -1)[has_oob], expected[has_oob], atol=1e-10)
+
+
+@pytest.mark.parametrize(
+    ("params", "keep_training_booster", "message"),
+    [
+        ({"bagging_freq": 0, "feature_fraction": 0.5}, True, "requires bagging_freq > 0"),
+        ({"data_sample_strategy": "goss", "bagging_freq": 0}, True, "not supported with GOSS"),
+        ({"boosting_type": "gbdt"}, True, "only available for boosting=rf"),
+        ({"oob_prediction": False}, True, "not available"),
+        ({}, False, "training data is no longer available"),
+    ],
+)
+def test_rf_oob_prediction_errors(params, keep_training_booster, message):
+    X, y = make_synthetic_regression()
+    params = {
+        "boosting_type": "rf",
+        "bagging_fraction": 0.6,
+        "bagging_freq": 1,
+        "oob_prediction": True,
+        "verbose": -1,
+        **params,
+    }
+    with pytest.raises(lgb.basic.LightGBMError, match=message):
+        lgb.train(params, lgb.Dataset(X, y), 2, keep_training_booster=keep_training_booster).oob_predict()
+
+
+def test_rf_oob_prediction_rollback_is_not_supported():
+    X, y = make_synthetic_regression()
+    params = {"boosting_type": "rf", "bagging_fraction": 0.6, "bagging_freq": 1, "oob_prediction": True, "verbose": -1}
+    bst = lgb.train(params, lgb.Dataset(X, y), 2, keep_training_booster=True)
+    with pytest.raises(lgb.basic.LightGBMError, match="not supported when oob_prediction=true"):
+        bst.rollback_one_iter()

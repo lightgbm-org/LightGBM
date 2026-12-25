@@ -989,6 +989,22 @@ LIGHTGBM_C_EXPORT int LGBM_BoosterGetPredict(BoosterHandle handle,
                                              double* out_result);
 
 /*!
+ * \brief Get out-of-bag predictions for the training data of a random forest trained with ``oob_prediction=true``.
+ * \note
+ * You should pre-allocate memory for ``out_result``, its length is equal to ``num_class * num_data``.
+ * Rows that were in the bag of every tree get ``NaN``.
+ * \param handle Handle of booster
+ * \param predict_type ``C_API_PREDICT_NORMAL`` or ``C_API_PREDICT_RAW_SCORE``
+ * \param[out] out_len Length of output result
+ * \param[out] out_result Pointer to array with predictions
+ * \return 0 when succeed, -1 when failure happens
+ */
+LIGHTGBM_C_EXPORT int LGBM_BoosterGetOOBPredict(BoosterHandle handle,
+                                                int predict_type,
+                                                int64_t* out_len,
+                                                double* out_result);
+
+/*!
  * \brief Make prediction for file.
  * \param handle Handle of booster
  * \param data_filename Filename of file with data
