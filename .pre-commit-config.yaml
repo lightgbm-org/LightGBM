@@ -20,7 +20,7 @@ repos:
     hooks:
       - id: check-executables-have-shebangs
       - id: check-added-large-files
-        args: ["--maxkb=2500"]
+        args: ["--maxkb=15"]
       - id: check-case-conflict
       - id: check-illegal-windows-names
       - id: check-json
