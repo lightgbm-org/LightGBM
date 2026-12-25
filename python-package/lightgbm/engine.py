@@ -162,12 +162,21 @@ def train(
     init_model : str, pathlib.Path, Booster or None, optional (default=None)
         Filename of LightGBM model or Booster instance used for continue training.
     keep_training_booster : bool, optional (default=False)
-        Whether the returned Booster will be used to keep training.
-        If False, the returned value will be converted into _InnerPredictor before returning.
-        This means you won't be able to use ``eval``, ``eval_train`` or ``eval_valid`` methods of the returned Booster.
-        When your model is very large and cause the memory error,
-        you can try to set this param to ``True`` to avoid the model conversion performed during the internal call of ``model_to_string``.
-        You can still use _InnerPredictor as ``init_model`` for future continue training.
+        Whether the returned Booster will be used to continue training in the same process.
+        If False, the returned Booster will not hold references to the training data or validation sets.
+        It can still be used to make predictions, and it can be passed as ``init_model`` to a new
+        ``train()`` call to continue training, but methods like ``update()``, ``eval_valid()``, etc.
+        may fail or return empty results.
+        Set this to ``True`` if you intend to continue training within the same process.
+
+        .. note::
+
+            Setting ``keep_training_booster=True`` should reduce the runtime for ``train()`` calls,
+            by avoiding a serialization-deserialization round trip where the ``Booster`` is written out
+            to a string.
+
+            It may also reduce peak memory usage for the same reason, if the model is very large.
+
     callbacks : list of callable, or None, optional (default=None)
         List of callback functions that are applied at each iteration.
         See Callbacks in Python API for more information.
