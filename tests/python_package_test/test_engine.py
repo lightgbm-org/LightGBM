@@ -3849,6 +3849,103 @@ def test_path_smoothing():
     assert err < err_new
 
 
+@pytest.mark.parametrize(
+    "extra_params",
+    [
+        {},
+        {"lambda_l1": 1.0},
+        {"path_smooth": 1.0},
+        {"extra_trees": True},
+        {"use_quantized_grad": True, "quant_train_renew_leaf": True},
+    ],
+)
+def test_max_delta_step_limits_leaf_output(extra_params):
+    X, y = make_synthetic_regression()
+    max_delta_step = 0.5
+    # learning_rate=1.0 and boost_from_average=False so that the stored leaf values are the raw leaf outputs
+    params = {
+        "objective": "regression",
+        "boost_from_average": False,
+        "learning_rate": 1.0,
+        "num_leaves": 15,
+        "seed": 0,
+        "verbose": -1,
+        **extra_params,
+    }
+
+    def _max_abs_leaf_output(bst):
+        return max(
+            abs(bst.get_leaf_output(tree_id, leaf_id))
+            for tree_id, tree in enumerate(bst.dump_model()["tree_info"])
+            for leaf_id in range(tree["num_leaves"])
+        )
+
+    # the limit should matter for this data
+    unlimited = lgb.train(params, lgb.Dataset(X, label=y), num_boost_round=3)
+    assert _max_abs_leaf_output(unlimited) > 10 * max_delta_step
+
+    limited = lgb.train({**params, "max_delta_step": max_delta_step}, lgb.Dataset(X, label=y), num_boost_round=3)
+    assert limited.num_trees() == 3
+    assert _max_abs_leaf_output(limited) == pytest.approx(max_delta_step)
+
+
+def test_max_delta_step_is_used_in_split_gain():
+    X, y = make_synthetic_regression(n_samples=1_000)
+    max_delta_step = 0.5 * np.std(y)
+    params = {
+        "objective": "regression",
+        "boost_from_average": False,
+        "max_delta_step": max_delta_step,
+        "num_leaves": 2,
+        "verbose": -1,
+    }
+    bst = lgb.train(params, lgb.Dataset(X, label=y), num_boost_round=1)
+    root = bst.dump_model()["tree_info"][0]["tree_structure"]
+
+    def _leaf_gain(y_in_leaf, limit):
+        # for L2 loss and initial score 0, gradients are -y and hessians are 1
+        sum_grad = -np.sum(y_in_leaf)
+        sum_hess = len(y_in_leaf)
+        output = np.clip(-sum_grad / sum_hess, -limit, limit)
+        return -(2.0 * sum_grad * output + sum_hess * output**2)
+
+    def _split_gain(limit):
+        goes_left = X[:, root["split_feature"]] <= root["threshold"]
+        return _leaf_gain(y[goes_left], limit) + _leaf_gain(y[~goes_left], limit) - _leaf_gain(y, limit)
+
+    # the limit should matter for this split
+    assert _split_gain(max_delta_step) < 0.95 * _split_gain(np.inf)
+    assert root["split_gain"] == pytest.approx(_split_gain(max_delta_step), rel=1e-4)
+
+
+def test_max_delta_step_limits_leaf_output_with_categorical_feature(rng):
+    X = rng.integers(low=0, high=20, size=(1_000, 1))
+    y = 10.0 * (X[:, 0] % 5) + rng.standard_normal(size=1_000)
+    params = {
+        "objective": "regression",
+        "boost_from_average": False,
+        "learning_rate": 1.0,
+        "max_delta_step": 0.5,
+        "verbose": -1,
+    }
+    bst = lgb.train(params, lgb.Dataset(X, label=y, categorical_feature=[0]), num_boost_round=3)
+    assert np.max(np.abs(bst.predict(X))) == pytest.approx(3 * 0.5)
+
+
+def test_max_delta_step_limits_leaf_output_in_refit():
+    X, y = make_synthetic_regression(n_samples=1_000)
+    params = {
+        "objective": "regression",
+        "boost_from_average": False,
+        "learning_rate": 1.0,
+        "max_delta_step": 0.5,
+        "verbose": -1,
+    }
+    bst = lgb.train(params, lgb.Dataset(X, label=y), num_boost_round=1)
+    refitted = bst.refit(X, 10.0 * y, decay_rate=0.0)
+    assert np.max(np.abs(refitted.predict(X))) == pytest.approx(0.5)
+
+
 def test_trees_to_dataframe(rng):
     pytest.importorskip("pandas")
 

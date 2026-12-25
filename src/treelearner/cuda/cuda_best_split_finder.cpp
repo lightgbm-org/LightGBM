@@ -36,6 +36,7 @@ CUDABestSplitFinder::CUDABestSplitFinder(
   extra_trees_(config->extra_trees),
   extra_seed_(config->extra_seed),
   use_smoothing_(config->path_smooth > 0),
+  max_delta_step_(config->max_delta_step),
   path_smooth_(config->path_smooth),
   num_total_bin_(feature_hist_offsets.empty() ? 0 : static_cast<int>(feature_hist_offsets.back())),
   select_features_by_node_(select_features_by_node),
@@ -277,6 +278,7 @@ void CUDABestSplitFinder::ResetConfig(const Config* config, const hist_t* cuda_h
   extra_trees_ = config->extra_trees;
   extra_seed_ = config->extra_seed;
   use_smoothing_ = (config->path_smooth > 0.0f);
+  max_delta_step_ = config->max_delta_step;
   path_smooth_ = config->path_smooth;
   cuda_hist_ = cuda_hist;
 
