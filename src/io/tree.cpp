@@ -17,6 +17,7 @@
 #include <sstream>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace LightGBM {
@@ -714,12 +715,18 @@ Tree::Tree(const char* str, size_t* used_len) {
   }
 
   Common::Atoi(key_vals["num_leaves"].c_str(), &num_leaves_);
+  if (num_leaves_ < 1) {
+    Log::Fatal("Tree model num_leaves (%d) must be >= 1", num_leaves_);
+  }
 
   if (key_vals.count("num_cat") <= 0) {
     Log::Fatal("Tree model should contain num_cat field");
   }
 
   Common::Atoi(key_vals["num_cat"].c_str(), &num_cat_);
+  if (num_cat_ < 0) {
+    Log::Fatal("Tree model num_cat (%d) must be >= 0", num_cat_);
+  }
 
   if (key_vals.count("leaf_value")) {
     leaf_value_ = CommonC::StringToArray<double>(key_vals["leaf_value"], num_leaves_);
@@ -862,11 +869,83 @@ Tree::Tree(const char* str, size_t* used_len) {
     } else {
       Log::Fatal("Tree model should contain cat_boundaries field.");
     }
+    if (cat_boundaries_[0] < 0) {
+      Log::Fatal("Tree model cat_boundaries[0] (%d) must be >= 0", cat_boundaries_[0]);
+    }
+    for (int i = 0; i < num_cat_; ++i) {
+      if (cat_boundaries_[i + 1] < cat_boundaries_[i]) {
+        Log::Fatal("Tree model cat_boundaries must be non-decreasing at index %d (%d > %d)",
+                   i, cat_boundaries_[i], cat_boundaries_[i + 1]);
+      }
+    }
 
     if (key_vals.count("cat_threshold")) {
       cat_threshold_ = CommonC::StringToArrayFast<uint32_t>(key_vals["cat_threshold"], cat_boundaries_.back());
     } else {
       Log::Fatal("Tree model should contain cat_threshold field");
+    }
+  }
+
+  const int num_internal = num_leaves_ - 1;
+  for (int node = 0; node < num_internal; ++node) {
+    if (split_feature_[node] < 0) {
+      Log::Fatal("Tree model split_feature (%d) at node %d must be >= 0",
+                 split_feature_[node], node);
+    }
+    const int children[2] = {left_child_[node], right_child_[node]};
+    for (const int child : children) {
+      if (child >= 0) {
+        if (child >= num_internal) {
+          Log::Fatal("Tree model child node index (%d) at node %d is out of range [0, %d)",
+                     child, node, num_internal);
+        }
+      } else {
+        const int leaf_idx = ~child;
+        if (leaf_idx < 0 || leaf_idx >= num_leaves_) {
+          Log::Fatal("Tree model leaf index (%d) at node %d is out of range [0, %d)",
+                     leaf_idx, node, num_leaves_);
+        }
+      }
+    }
+    if (GetDecisionType(decision_type_[node], kCategoricalMask) != 0) {
+      const double raw_cat_idx = threshold_[node];
+      if (!std::isfinite(raw_cat_idx) || raw_cat_idx < 0.0 ||
+          raw_cat_idx >= static_cast<double>(num_cat_)) {
+        Log::Fatal("Tree model categorical threshold (%g) at node %d is out of range [0, %d)",
+                   raw_cat_idx, node, num_cat_);
+      }
+    }
+  }
+
+  // Verify the internal node graph is acyclic to prevent infinite loops or stack overflow during traversal.
+  std::vector<uint8_t> visit_state(num_internal, 0);
+  std::vector<std::pair<int, int>> dfs_stack;
+  for (int start = 0; start < num_internal; ++start) {
+    if (visit_state[start] != 0) {
+      continue;
+    }
+    visit_state[start] = 1;
+    dfs_stack.emplace_back(start, 0);
+    while (!dfs_stack.empty()) {
+      auto& top = dfs_stack.back();
+      const int cur = top.first;
+      const int stage = top.second;
+      if (stage == 2) {
+        visit_state[cur] = 2;
+        dfs_stack.pop_back();
+        continue;
+      }
+      top.second = stage + 1;
+      const int child = (stage == 0) ? left_child_[cur] : right_child_[cur];
+      if (child >= 0) {
+        if (visit_state[child] == 1) {
+          Log::Fatal("Tree model contains a cycle involving node %d and child %d", cur, child);
+        }
+        if (visit_state[child] == 0) {
+          visit_state[child] = 1;
+          dfs_stack.emplace_back(child, 0);
+        }
+      }
     }
   }
   max_depth_ = -1;
