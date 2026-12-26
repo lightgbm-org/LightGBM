@@ -257,6 +257,10 @@ Tree* SerialTreeLearner::FitByExistingTree(const Tree* old_tree, const score_t* 
     OMP_LOOP_EX_BEGIN();
     data_size_t cnt_leaf_data = 0;
     auto tmp_idx = data_partition_->GetIndexOnLeaf(i, &cnt_leaf_data);
+    if (cnt_leaf_data == 0) {
+      // no new data in this leaf, keep its current output
+      continue;
+    }
     double sum_grad = 0.0f;
     double sum_hess = kEpsilon;
     for (data_size_t j = 0; j < cnt_leaf_data; ++j) {

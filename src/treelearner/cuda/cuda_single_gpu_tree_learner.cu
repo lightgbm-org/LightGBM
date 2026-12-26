@@ -94,6 +94,10 @@ __global__ void CalcRefitLeafOutputKernel(
   if (leaf_index < num_leaves) {
     const double sum_gradients = leaf_grad_stat_buffer[leaf_index];
     const double sum_hessians = leaf_hess_stat_buffer[leaf_index];
+    if (sum_hessians == 0.0f) {
+      // no new data in this leaf, keep its current output
+      return;
+    }
     const data_size_t num_data = num_data_in_leaf[leaf_index];
     const double old_leaf_value = leaf_value[leaf_index];
     double new_leaf_value = 0.0f;

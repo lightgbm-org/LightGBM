@@ -2608,6 +2608,19 @@ def test_refit():
     assert err_pred > new_err_pred
 
 
+def test_refit_keeps_output_of_leaves_without_new_data():
+    X, y = make_synthetic_regression()
+    model = lgb.train({"objective": "regression", "verbose": -1}, lgb.Dataset(X, y), num_boost_round=5)
+    # refit on 1 row, so that only 1 leaf per tree gets new data
+    model_refit = model.refit(X[:1], y[:1] + 100.0)
+    new_data_leaves = model.predict(X[:1], pred_leaf=True)[0]
+    for tree_id, tree in enumerate(model.dump_model()["tree_info"]):
+        assert tree["num_leaves"] > 1
+        for leaf_id in range(tree["num_leaves"]):
+            is_same = model_refit.get_leaf_output(tree_id, leaf_id) == model.get_leaf_output(tree_id, leaf_id)
+            assert is_same == (leaf_id != new_data_leaves[tree_id])
+
+
 def test_refit_with_one_tree_regression():
     X, y = make_synthetic_regression(n_samples=1_000, n_features=2)
     lgb_train = lgb.Dataset(X, label=y)
