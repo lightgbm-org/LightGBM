@@ -5142,6 +5142,36 @@ def test_bagging_by_query_in_lambdarank():
     assert ndcg_score_no_bagging_by_query >= ndcg_score - 0.1
 
 
+@pytest.mark.parametrize("bagging_fraction", [0.4, 0.8])
+@pytest.mark.parametrize("num_boost_round", [1, 5])
+def test_bagging_by_query_training_scores_match_predict(bagging_fraction, num_boost_round):
+    rng = np.random.default_rng(42)
+    groups = np.tile([8, 12], 20)
+    X = rng.normal(size=(int(groups.sum()), 3))
+    y = (X[:, 0] > 0).astype(int)
+    train_data = lgb.Dataset(X, label=y, group=groups)
+    params = {
+        "objective": "lambdarank",
+        "metric": "None",
+        "num_threads": 1,
+        "min_data_in_leaf": 5,
+        "bagging_freq": 1,
+        "bagging_fraction": bagging_fraction,
+        "bagging_by_query": True,
+        "force_col_wise": True,
+        "seed": 42,
+        "verbosity": -1,
+    }
+    model = lgb.train(params, train_data, num_boost_round=num_boost_round, keep_training_booster=True)
+    fresh_scores = model.predict(X, raw_score=True)
+
+    def compare(scores, dataset):
+        return "max_error", float(np.max(np.abs(scores - fresh_scores))), False
+
+    max_error = model.eval_train(feval=compare)[0][2]
+    assert max_error == pytest.approx(0.0, abs=1e-12)
+
+
 def test_equal_predict_from_row_major_and_col_major_data():
     X_row, y = make_synthetic_regression()
     assert X_row.flags["C_CONTIGUOUS"]
