@@ -200,7 +200,6 @@ fi
 create_isolated_source_dir() {
     rm -rf \
         ./lightgbm-python \
-        ./lightgbm \
         ./python-package/build \
         ./python-package/build_cpp \
         ./python-package/compile \

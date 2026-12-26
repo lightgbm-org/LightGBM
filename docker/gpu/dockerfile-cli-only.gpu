@@ -38,6 +38,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         ocl-icd-opencl-dev \
         gcc \
         g++ && \
+    # remove 'apt' index metadata (not needed after installs are done)
     rm -rf /var/lib/apt/lists/* && \
     apt-get autoremove -y && \
     apt-get clean
@@ -45,10 +46,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # LightGBM
 WORKDIR /opt
 RUN git clone \
-        --recursive \
-         "${LIGHTGBM_GIT_URL}" && \
-    git -C ./LightGBM checkout "${LIGHTGBM_GIT_REF}" && \
+         "${LIGHTGBM_GIT_URL}" \
+         LightGBM && \
     cd LightGBM && \
+    # refs not reachable from any branch (like pull request merge commits) have to be fetched explicitly
+    { git checkout "${LIGHTGBM_GIT_REF}" || \
+      { git fetch origin "${LIGHTGBM_GIT_REF}" && git checkout FETCH_HEAD; }; } && \
+    git submodule update --init --recursive && \
     cmake -B build -S . -DUSE_GPU=1 -DOpenCL_LIBRARY="${OPENCL_LIBRARIES}/libOpenCL.so" -DOpenCL_INCLUDE_DIR="${OPENCL_INCLUDE_DIR}" && \
     cmake --build build -j"$(nproc --ignore=1)"
 

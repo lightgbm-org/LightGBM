@@ -1048,7 +1048,7 @@ def test_early_stopping_via_global_params(first_metric_only):
     assert "error" in gbm.best_score[valid_set_name]
 
 
-@pytest.mark.parametrize("early_stopping_round", [-10, -1, 0, None, "None"])
+@pytest.mark.parametrize("early_stopping_round", [-10, -1, 0, None, "None", True])
 def test_early_stopping_is_not_enabled_for_non_positive_stopping_rounds(early_stopping_round):
     X, y = load_breast_cancer(return_X_y=True)
     num_trees = 5
@@ -1077,6 +1077,15 @@ def test_early_stopping_is_not_enabled_for_non_positive_stopping_rounds(early_st
         assert gbm.num_trees() == num_trees
     elif early_stopping_round == "None":
         with pytest.raises(TypeError, match="early_stopping_round should be an integer. Got 'str'"):
+            gbm = lgb.train(
+                params,
+                lgb_train,
+                feval=[constant_metric],
+                valid_sets=lgb_eval,
+                valid_names=valid_set_name,
+            )
+    elif isinstance(early_stopping_round, bool):
+        with pytest.raises(TypeError, match="early_stopping_round should be an integer. Got 'bool'"):
             gbm = lgb.train(
                 params,
                 lgb_train,
@@ -2254,10 +2263,11 @@ def test_int32_max_sparse_contribs(rng):
     lgb_train = lgb.Dataset(train_features, train_targets)
     gbm = lgb.train(params, lgb_train, num_boost_round=2)
     csr_input_shape = (3000000, 1000)
-    test_features = csr_matrix(csr_input_shape)
-    for i in range(0, csr_input_shape[0], csr_input_shape[0] // 6):
-        for j in range(0, 1000, 100):
-            test_features[i, j] = random.random()
+    row_indices = range(0, csr_input_shape[0], csr_input_shape[0] // 6)
+    col_indices = range(0, csr_input_shape[1], 100)
+    rows, cols = zip(*itertools.product(row_indices, col_indices), strict=True)
+    values = [random.random() for _ in rows]
+    test_features = csr_matrix((values, (rows, cols)), shape=csr_input_shape)
     y_pred_csr = gbm.predict(test_features, pred_contrib=True)
     # Note there is an extra column added to the output for the expected value
     csr_output_shape = (csr_input_shape[0], csr_input_shape[1] + 1)

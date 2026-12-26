@@ -22,6 +22,7 @@ If your request is time-sensitive or more than a month goes by without a respons
 -  `@jmoralez <https://github.com/jmoralez>`__ **José Morales**
 -  `@borchero <https://github.com/borchero>`__ **Oliver Borchert**
 -  `@mayer79 <https://github.com/mayer79>`__ **Michael Mayer**
+-  `@maxzw <https://github.com/maxzw>`__ **Max Zwager**
 
 --------------
 

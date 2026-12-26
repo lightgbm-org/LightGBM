@@ -1,13 +1,15 @@
 # coding: utf-8
 from typing import Any, Dict, Optional
+from unittest import mock
 
+import narwhals.stable.v2 as nw
 import numpy as np
 import pandas as pd
 import pytest
 
 import lightgbm as lgb
 
-from .utils import assert_datasets_equal, np_assert_array_equal
+from .utils import BuildInfo, assert_datasets_equal, np_assert_array_equal
 
 pa = pytest.importorskip("pyarrow")
 
@@ -182,7 +184,13 @@ def test_dataset_construct_fields_fuzzy():
     arrow_weights = generate_random_arrow_array(num_datapoints=1000, seed=42, generate_nulls=False)
     arrow_init_scores = generate_random_arrow_array(num_datapoints=1000, seed=44, generate_nulls=False)
     arrow_groups = pa.chunked_array([[300, 400, 50], [250]], type=pa.int32())
-    arrow_positions = pa.chunked_array([np.random.default_rng(45).integers(0, 10, size=1000)], type=pa.int32())
+    # positions in learning to rank are not supported in the CUDA version yet
+    if BuildInfo.has_cuda:
+        arrow_positions = None
+        numpy_positions = None
+    else:
+        arrow_positions = pa.chunked_array([np.random.default_rng(45).integers(0, 10, size=1000)], type=pa.int32())
+        numpy_positions = arrow_positions.to_numpy()
 
     arrow_dataset = lgb.Dataset(
         arrow_table,
@@ -200,11 +208,14 @@ def test_dataset_construct_fields_fuzzy():
         weight=arrow_weights.to_numpy(),
         group=arrow_groups.to_numpy(),
         init_score=arrow_init_scores.to_numpy(),
-        position=arrow_positions.to_numpy(),
+        position=numpy_positions,
     )
     pandas_dataset.construct()
 
-    for field in ("label", "weight", "group", "init_score", "position"):
+    fields = ["label", "weight", "group", "init_score"]
+    if not BuildInfo.has_cuda:
+        fields.append("position")
+    for field in fields:
         np_assert_array_equal(arrow_dataset.get_field(field), pandas_dataset.get_field(field), strict=True)
 
 
@@ -323,6 +334,7 @@ def test_dataset_construct_groups(group_data, arrow_type):
     ],
 )
 @pytest.mark.parametrize("arrow_type", _INTEGER_TYPES)
+@pytest.mark.skipif(BuildInfo.has_cuda, reason="Positions in learning to rank is not supported in CUDA version yet")
 def test_dataset_construct_position(position_data, arrow_type):
     data = generate_dummy_arrow_table()
     positions = pa.chunked_array(position_data, type=arrow_type)
@@ -335,6 +347,7 @@ def test_dataset_construct_position(position_data, arrow_type):
 
 
 @pytest.mark.parametrize("arrow_type", _INTEGER_TYPES)
+@pytest.mark.skipif(BuildInfo.has_cuda, reason="Positions in learning to rank is not supported in CUDA version yet")
 def test_dataset_construct_position_with_duplicates_and_out_of_order(arrow_type):
     data = generate_dummy_arrow_table()
     positions = pa.chunked_array([[15, 15, 8, 27, 15]], type=arrow_type)
@@ -740,6 +753,46 @@ def test_dataset_construction_with_high_cardinality_categorical_succeeds(rng):
     ds.construct()
     assert ds.num_data() == 10_000
     assert ds.num_feature() == 1
+
+
+@pytest.mark.parametrize(
+    ("num_categories", "expected_dtype"),
+    [
+        pytest.param(50, nw.UInt8, id="uint8"),
+        pytest.param(300, nw.UInt16, id="uint16"),
+    ],
+)
+def test_dataset_and_predict_use_small_integer_codes(num_categories, expected_dtype, rng):
+    categories = [f"c{i}" for i in range(num_categories)]
+    values = [categories[i % num_categories] for i in range(600)]
+    values[1] = None
+    df = pa.table(
+        {
+            "x": pa.array(rng.uniform(size=600).astype(np.float32)),
+            "unordered_col": generate_arrow_dict_array(values, categories=categories),
+            "ordered_col": generate_arrow_dict_array(values, categories=categories, ordered=True),
+        }
+    )
+    y = rng.uniform(size=600)
+
+    init_from_narwhals = lgb.Dataset._Dataset__init_from_narwhals
+    with mock.patch.object(
+        lgb.Dataset, "_Dataset__init_from_narwhals", autospec=True, side_effect=init_from_narwhals
+    ) as mock_init:
+        dataset = lgb.Dataset(df, label=y, params=dummy_dataset_params()).construct()
+    data = mock_init.call_args.kwargs["data"]
+    assert data.schema.dtypes() == [nw.Float32, expected_dtype, expected_dtype]
+    assert data.select("unordered_col", "ordered_col").head(2).rows() == [(0, 0), (None, None)]
+
+    bst = lgb.train({"verbose": -1, "min_data_in_leaf": 1, "device_type": "cpu"}, dataset, num_boost_round=2)
+    pred_for_narwhals = lgb.basic._InnerPredictor._InnerPredictor__pred_for_narwhals
+    with mock.patch.object(
+        lgb.basic._InnerPredictor, "_InnerPredictor__pred_for_narwhals", autospec=True, side_effect=pred_for_narwhals
+    ) as mock_pred:
+        bst.predict(df)
+    data = mock_pred.call_args.kwargs["data"]
+    assert data.schema.dtypes() == [nw.Float32, expected_dtype, expected_dtype]
+    assert data.select("unordered_col", "ordered_col").head(2).rows() == [(0, 0), (None, None)]
 
 
 # ---------------------------------------- DTYPE VALIDATION --------------------------------------- #
