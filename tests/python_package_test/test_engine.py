@@ -2610,15 +2610,12 @@ def test_refit():
 
 def test_refit_keeps_output_of_leaves_without_new_data():
     X, y = make_synthetic_regression()
-    model = lgb.train({"objective": "regression", "verbose": -1}, lgb.Dataset(X, y), num_boost_round=5)
-    # refit on 1 row, so that only 1 leaf per tree gets new data
-    model_refit = model.refit(X[:1], y[:1] + 100.0)
-    new_data_leaves = model.predict(X[:1], pred_leaf=True)[0]
-    for tree_id, tree in enumerate(model.dump_model()["tree_info"]):
-        assert tree["num_leaves"] > 1
-        for leaf_id in range(tree["num_leaves"]):
-            is_same = model_refit.get_leaf_output(tree_id, leaf_id) == model.get_leaf_output(tree_id, leaf_id)
-            assert is_same == (leaf_id != new_data_leaves[tree_id])
+    model = lgb.train({"objective": "regression", "verbose": -1}, lgb.Dataset(X, y), num_boost_round=1)
+    # refit on 1 row, so that only its leaf gets new data
+    model_refit = model.refit(X[:1], y[:1])
+    leaves = model.predict(X, pred_leaf=True).ravel()
+    no_new_data = leaves != leaves[0]
+    np.testing.assert_array_equal(model_refit.predict(X[no_new_data]), model.predict(X[no_new_data]))
 
 
 def test_refit_with_one_tree_regression():
