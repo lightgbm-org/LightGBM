@@ -391,6 +391,13 @@ def test_add_features_throws_if_datasets_unconstructed(rng):
         d1.add_features_from(d2)
 
 
+def test_dump_text_raises_if_file_cannot_be_opened(tmp_path, rng):
+    ds = lgb.Dataset(rng.uniform(size=(10, 2)), label=rng.uniform(size=10)).construct()
+    bad_path = tmp_path / "directory_that_does_not_exist" / "dump.txt"
+    with pytest.raises(lgb.basic.LightGBMError, match="Could not open file"):
+        ds._dump_text(bad_path)
+
+
 def test_add_features_equal_data_on_alternating_used_unused(tmp_path, rng):
     X = rng.uniform(size=(100, 5))
     X[:, [1, 3]] = 0

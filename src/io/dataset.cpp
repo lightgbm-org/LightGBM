@@ -1248,6 +1248,9 @@ void Dataset::DumpTextFile(const char* text_filename) {
 #else
   file = fopen(text_filename, "wt");
 #endif
+  if (file == NULL) {
+    Log::Fatal("Could not open file %s for writing", text_filename);
+  }
   fprintf(file, "num_features: %d\n", num_features_);
   fprintf(file, "num_total_features: %d\n", num_total_features_);
   fprintf(file, "num_groups: %d\n", num_groups_);
