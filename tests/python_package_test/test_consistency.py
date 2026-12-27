@@ -2,11 +2,13 @@
 from pathlib import Path
 
 import numpy as np
+import pytest
 from sklearn.datasets import load_svmlight_file
 
 import lightgbm as lgb
 
 EXAMPLES_DIR = Path(__file__).absolute().parents[2] / "examples"
+NDCG_EVAL_AT_WARNING = "Found 'ndcg_eval_at' in params. Will use it instead of 'eval_at' argument"
 
 
 class FileLoader:
@@ -124,10 +126,13 @@ def test_lambdarank():
     lgb_train = lgb.Dataset(X_train, y_train, group=group_train)
     params = dict(fd.params)
     params["force_col_wise"] = True
-    eval_at = [int(k) for k in params.pop("ndcg_eval_at").split(",")]
     gbm = lgb.LGBMRanker(**params)
-    gbm.fit(X_train, y_train, group=group_train, eval_at=eval_at)
-    sk_pred = gbm.predict(X_test)
+    with pytest.warns(UserWarning, match=NDCG_EVAL_AT_WARNING):
+        gbm.fit(X_train, y_train, group=group_train)
+    # The training config's ndcg_eval_at should override the default eval_at.
+    assert gbm.booster_.params["eval_at"] == "1,3,5"
+    with pytest.warns(UserWarning, match=NDCG_EVAL_AT_WARNING):
+        sk_pred = gbm.predict(X_test)
     fd.train_predict_check(lgb_train, X_test, X_test_fn, sk_pred)
     fd.file_load_check(lgb_train, ".train")
 
@@ -138,10 +143,12 @@ def test_xendcg():
     X_test, _, X_test_fn = fd.load_dataset(".test", is_sparse=True)
     group_train = fd.load_field(".train.query")
     lgb_train = lgb.Dataset(X_train, y_train, group=group_train)
-    params = dict(fd.params)
-    eval_at = [int(k) for k in params.pop("ndcg_eval_at").split(",")]
-    gbm = lgb.LGBMRanker(**params)
-    gbm.fit(X_train, y_train, group=group_train, eval_at=eval_at)
-    sk_pred = gbm.predict(X_test)
+    gbm = lgb.LGBMRanker(**fd.params)
+    with pytest.warns(UserWarning, match=NDCG_EVAL_AT_WARNING):
+        gbm.fit(X_train, y_train, group=group_train)
+    # The training config's ndcg_eval_at should override the default eval_at.
+    assert gbm.booster_.params["eval_at"] == "1,3,5"
+    with pytest.warns(UserWarning, match=NDCG_EVAL_AT_WARNING):
+        sk_pred = gbm.predict(X_test)
     fd.train_predict_check(lgb_train, X_test, X_test_fn, sk_pred)
     fd.file_load_check(lgb_train, ".train")
