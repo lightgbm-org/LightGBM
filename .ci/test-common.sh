@@ -7,10 +7,25 @@
 #
 
 # defaults
-export ARCH=$(uname -m)
-export IN_UBUNTU_BASE_CONTAINER=${IN_UBUNTU_BASE_CONTAINER:-"false"}
-export LGB_VER=$(head -n 1 "${BUILD_DIRECTORY}/VERSION.txt")
-export PRODUCES_ARTIFACTS=${PRODUCES_ARTIFACTS:-"false"}
+ARCH=$(uname -m)
+export ARCH
+
+IN_UBUNTU_BASE_CONTAINER=${IN_UBUNTU_BASE_CONTAINER:-"false"}
+export IN_UBUNTU_BASE_CONTAINER
+
+LGB_VER=$(head -n 1 "${BUILD_DIRECTORY}/VERSION.txt")
+export LGB_VER
+
+PRODUCES_ARTIFACTS=${PRODUCES_ARTIFACTS:-"false"}
+export PRODUCES_ARTIFACTS
+
+# set up OS_NAME
+OS_NAME=$(uname -s | tr '[:upper:]' '[:lower:]' | sed 's/darwin/macos/')
+if [[ "${OS_NAME}" != "macos" ]] && [[ "${OS_NAME}" != "linux" ]]; then
+    echo "error: CI scripts expect OS_NAME to be 'linux' or 'macos', got '${OS_NAME}'"
+    exit 1
+fi
+export OS_NAME
 
 # create the artifact upload directory if it doesn't exist yet
 mkdir -p "${BUILD_ARTIFACTSTAGINGDIRECTORY}"

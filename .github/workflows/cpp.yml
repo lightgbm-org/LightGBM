@@ -68,12 +68,10 @@ jobs:
             compiler: clang-17
             container: 'ubuntu:22.04'
             os-display-name: 'ubuntu22.04'
-            python_version: '3.14'
             setup-conda: 'true'
           - os: ubuntu-latest
             task: if-else
             compiler: gcc
-            python_version: '3.14'
             container: 'ghcr.io/lightgbm-org/lightgbm-vsts-agent:manylinux_2_28_x86_64'
             os-display-name: 'manylinux_2_28'
     steps:
@@ -114,15 +112,9 @@ jobs:
           export CONDA="${HOME}/miniforge"
           export METHOD="${{ matrix.method }}"
           export PATH=${CONDA}/bin:${PATH}
-          export PYTHON_VERSION="${{ matrix.python_version }}"
           export SANITIZERS="${{ matrix.sanitizers }}"
           export SETUP_CONDA="${{ matrix.setup-conda }}"
           export TASK="${{ matrix.task }}"
-          if [[ "${{ matrix.os }}" =~ ^macos ]]; then
-              export OS_NAME="macos"
-          elif [[ "${{ matrix.os }}" == "ubuntu-latest" || "${{ matrix.os }}" == "ubuntu-24.04-ppc64le-p10" ]]; then
-              export OS_NAME="linux"
-          fi
           if [[ "${{ matrix.container }}" == "ubuntu:22.04" ]]; then
             export DEBIAN_FRONTEND=noninteractive
             export IN_UBUNTU_BASE_CONTAINER="true"

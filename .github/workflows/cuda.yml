@@ -33,7 +33,6 @@ jobs:
         CONDA: /tmp/miniforge
         DEBIAN_FRONTEND: noninteractive
         METHOD: ${{ matrix.method }}
-        OS_NAME: linux
         PYTHON_VERSION: ${{ matrix.python_version }}
         TASK: ${{ matrix.task }}
         SKBUILD_STRICT_CONFIG: true

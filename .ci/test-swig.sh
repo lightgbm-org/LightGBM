@@ -2,6 +2,7 @@
 
 set -e -E -u -o pipefail
 
+# shellcheck disable=SC1091
 source "$(dirname "${BASH_SOURCE[0]}")"/test-common.sh
 
 cmake -B build -S . -DUSE_SWIG=ON
