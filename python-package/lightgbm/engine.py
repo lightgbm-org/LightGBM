@@ -857,7 +857,8 @@ def cv(
     callbacks_before_iter = sorted(callbacks_before_iter_set, key=attrgetter("order"))
     callbacks_after_iter = sorted(callbacks_after_iter_set, key=attrgetter("order"))
 
-    for i in range(init_iteration, init_iteration + num_boost_round):
+    end_iteration = init_iteration + num_boost_round
+    for i in range(init_iteration, end_iteration):
         for cb in callbacks_before_iter:
             cb(
                 callback.CallbackEnv(
@@ -865,7 +866,7 @@ def cv(
                     params=params,
                     iteration=i,
                     begin_iteration=init_iteration,
-                    end_iteration=init_iteration + num_boost_round,
+                    end_iteration=end_iteration,
                     evaluation_result_list=None,
                 )
             )
@@ -882,7 +883,7 @@ def cv(
                         params=params,
                         iteration=i,
                         begin_iteration=init_iteration,
-                        end_iteration=init_iteration + num_boost_round,
+                        end_iteration=end_iteration,
                         evaluation_result_list=evaluation_result_list,
                     )
                 )

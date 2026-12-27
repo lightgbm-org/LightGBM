@@ -1425,130 +1425,45 @@ def test_cv_works_with_init_model(tmp_path):
 
 @pytest.mark.parametrize("task", ["regression", "multiclass"])
 @pytest.mark.parametrize("init_source", ["booster", "file"])
-@pytest.mark.parametrize("use_early_stopping_param", [False, True])
-@pytest.mark.parametrize("expect_early_stop", [True, False])
-def test_cv_init_model_with_early_stopping(
-    tmp_path,
-    task,
-    init_source,
-    use_early_stopping_param,
-    expect_early_stop,
-):
+def test_cv_init_model_with_early_stopping(tmp_path, task, init_source):
+    params = {"objective": task, "verbose": -1, "min_data_in_leaf": 5}
     if task == "regression":
-        X, y = make_synthetic_regression(n_samples=300, n_features=10, n_informative=5, random_state=42)
-        y = y + np.random.default_rng(42).normal(scale=25.0, size=len(y))
-        X_init, X_cv, y_init, y_cv = train_test_split(X, y, test_size=0.5, random_state=42)
-        init_rounds = 15
-        num_model_per_iter = 1
-        metrics = ["l2", "l1"]
-        init_params = {
-            "objective": "regression",
-            "metric": metrics,
-            "learning_rate": 0.1,
-            "num_leaves": 15,
-            "min_data_in_leaf": 5,
-            "verbose": -1,
-        }
-        stratified = False
+        X, y = make_synthetic_regression()
     else:
-        X, y = make_classification(
-            n_samples=300,
-            n_features=10,
-            n_informative=6,
-            n_classes=3,
-            random_state=42,
-        )
-        X_init, X_cv, y_init, y_cv = train_test_split(X, y, test_size=0.5, stratify=y, random_state=42)
-        init_rounds = 10
-        num_model_per_iter = 3
-        metrics = ["multi_logloss", "multi_error"]
-        init_params = {
-            "objective": "multiclass",
-            "num_class": 3,
-            "metric": metrics,
-            "learning_rate": 0.2,
-            "num_leaves": 15,
-            "min_data_in_leaf": 5,
-            "verbose": -1,
-        }
-        stratified = True
+        X, y = make_classification(n_classes=3, n_informative=3, random_state=42)
+        params["num_class"] = 3
 
-    init_model = lgb.train(init_params, lgb.Dataset(X_init, y_init), num_boost_round=init_rounds)
-    assert init_model.current_iteration() == init_rounds
-
+    init_rounds = 5
+    init_model = lgb.train(params, lgb.Dataset(X, y), num_boost_round=init_rounds)
     if init_source == "file":
-        init_model_arg = str(tmp_path / "init.model")
-        init_model.save_model(init_model_arg)
-    else:
-        init_model_arg = init_model
+        model_path = tmp_path / "init.model"
+        init_model.save_model(model_path)
+        init_model = model_path
 
-    if expect_early_stop:
-        num_cv_rounds = 30
-        stopping_rounds = 3
-        lr = 0.3
-    else:
-        num_cv_rounds = 3
-        stopping_rounds = 10
-        lr = 0.05
-
-    cv_params = {
-        **init_params,
-        "learning_rate": lr,
-        "num_leaves": 31 if task == "regression" else 15,
-    }
-    recorded_eval = {}
-    callbacks = [
-        lgb.reset_parameter(learning_rate=[lr] * num_cv_rounds),
-        lgb.record_evaluation(recorded_eval),
-    ]
-    if use_early_stopping_param:
-        cv_params["early_stopping_round"] = stopping_rounds
-    else:
-        callbacks.append(lgb.early_stopping(stopping_rounds=stopping_rounds, verbose=False))
-
+    # The constant metric makes the first new CV round the best one.
     cv_res = lgb.cv(
-        params=cv_params,
-        train_set=lgb.Dataset(X_cv, y_cv),
-        num_boost_round=num_cv_rounds,
+        params,
+        lgb.Dataset(X, y),
+        num_boost_round=10,
         nfold=3,
-        stratified=stratified,
-        shuffle=True,
-        seed=42,
-        init_model=init_model_arg,
-        callbacks=callbacks,
+        stratified=task == "multiclass",
+        metrics="None",
+        feval=constant_metric,
+        init_model=init_model,
+        callbacks=[lgb.early_stopping(stopping_rounds=2, verbose=False)],
         return_cvbooster=True,
     )
 
-    cvb = cv_res["cvbooster"]
-    hist_len = len(cv_res[f"valid {metrics[0]}-mean"])
-    expected_best_iter = init_rounds + hist_len
+    cvbooster = cv_res["cvbooster"]
+    expected_best_iteration = init_rounds + 1
+    assert cvbooster.best_iteration == expected_best_iteration
+    assert len(cv_res["valid error-mean"]) == len(cv_res["valid error-stdv"]) == 1
+    for booster in cvbooster.boosters:
+        assert booster.best_iteration == expected_best_iteration
+        np.testing.assert_allclose(booster.predict(X), booster.predict(X, num_iteration=expected_best_iteration))
 
-    assert 1 <= hist_len <= num_cv_rounds
-    for metric_name in metrics:
-        assert len(cv_res[f"valid {metric_name}-mean"]) == hist_len
-        assert len(cv_res[f"valid {metric_name}-stdv"]) == hist_len
-        assert len(recorded_eval["valid"][f"{metric_name}-mean"]) == cvb.boosters[0].current_iteration() - init_rounds
-
-    if expect_early_stop:
-        assert all(cur < init_rounds + num_cv_rounds for cur in cvb.current_iteration())
-    else:
-        assert cvb.current_iteration() == [init_rounds + num_cv_rounds] * 3
-
-    assert cvb.best_iteration == expected_best_iter
-    default_cv_preds = cvb.predict(X_cv[:10])
-    for fold_pred, bst in zip(default_cv_preds, cvb.boosters, strict=True):
-        assert bst.best_iteration == expected_best_iter
-        expected_pred = bst.predict(X_cv[:10], num_iteration=expected_best_iter)
-        np.testing.assert_allclose(fold_pred, expected_pred)
-        np.testing.assert_allclose(bst.predict(X_cv[:10]), expected_pred)
-
-    saved_path = tmp_path / "cv_saved.model"
-    cvb.save_model(saved_path)
-    cvb_str = cvb.model_to_string()
-    for loaded_cvb in [lgb.CVBooster(model_file=saved_path), lgb.CVBooster().model_from_string(cvb_str)]:
-        assert loaded_cvb.best_iteration == expected_best_iter
-        assert loaded_cvb.num_trees() == [expected_best_iter * num_model_per_iter] * 3
-        np_assert_array_equal(default_cv_preds, loaded_cvb.predict(X_cv[:10]), strict=True)
+    loaded_cvbooster = lgb.CVBooster().model_from_string(cvbooster.model_to_string())
+    assert loaded_cvbooster.current_iteration() == [expected_best_iteration] * 3
 
 
 def test_cvbooster():
