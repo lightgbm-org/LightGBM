@@ -1,0 +1,8 @@
+# Additional patterns that trigger Python CI
+
+\.github/ci-trigger-patterns/python\.txt
+\.github/workflows/python_package\.yml
+build-python\.sh
+examples/.*
+python-package/.*
+tests/.*

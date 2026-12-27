@@ -746,3 +746,19 @@ def test_polars_unsupported_dtypes(dtype, values):
 
     with pytest.raises(ValueError, match="DataFrame dtypes must be int, float, bool, categorical or enum"):
         lgb.Dataset(df, label=y).construct()
+
+
+def test_add_features_from_other_dataframe_library_without_pyarrow_frees_raw_data():
+    pd = pytest.importorskip("pandas")
+    pl_df = pl.DataFrame({"a": [1.0, 2.0, 3.0]})
+    pd_df = pd.DataFrame({"b": [4.0, 5.0, 6.0]})
+
+    for self_df, other_df in [(pl_df, pd_df), (pd_df, pl_df)]:
+        ds = lgb.Dataset(self_df, free_raw_data=False).construct()
+        other = lgb.Dataset(other_df, free_raw_data=False).construct()
+        with (
+            mock.patch.object(lgb.basic, "_pyarrow_installed", return_value=False),
+            pytest.warns(UserWarning, match="requires pyarrow"),
+        ):
+            ds.add_features_from(other)
+        assert ds.data is None
