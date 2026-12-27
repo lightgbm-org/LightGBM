@@ -133,6 +133,10 @@ class SerialTreeLearner: public TreeLearner {
 
   void RecomputeBestSplitForLeaf(Tree* tree, int leaf, SplitInfo* split);
 
+  /*! \brief Get the output of each leaf's parent node on the current data, used for path smoothing in refit */
+  std::vector<double> RefitLeafParentOutputs(const Tree* tree, const std::vector<double>& leaf_sum_grad,
+                                             const std::vector<double>& leaf_sum_hess) const;
+
   /*!
   * \brief Some initial works before training
   */

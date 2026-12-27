@@ -248,12 +248,48 @@ Tree* SerialTreeLearner::Train(const score_t* gradients, const score_t *hessians
   return tree.release();
 }
 
+std::vector<double> SerialTreeLearner::RefitLeafParentOutputs(const Tree* tree, const std::vector<double>& leaf_sum_grad,
+                                                              const std::vector<double>& leaf_sum_hess) const {
+  const int num_nodes = tree->num_leaves() - 1;
+  std::vector<double> node_sum_grad(num_nodes, 0.0f);
+  std::vector<double> node_sum_hess(num_nodes, 0.0f);
+  std::vector<data_size_t> node_count(num_nodes, 0);
+  // a node is always created after its parent, so children have larger indices than their parent
+  for (int node = num_nodes - 1; node >= 0; --node) {
+    for (const int child : {tree->left_child(node), tree->right_child(node)}) {
+      node_sum_grad[node] += child >= 0 ? node_sum_grad[child] : leaf_sum_grad[~child];
+      node_sum_hess[node] += child >= 0 ? node_sum_hess[child] : leaf_sum_hess[~child];
+      node_count[node] += child >= 0 ? node_count[child] : data_partition_->leaf_count(~child);
+    }
+  }
+  std::vector<double> node_output(num_nodes);
+  std::vector<double> leaf_parent_output(tree->num_leaves());
+  node_output[0] = FeatureHistogram::CalculateSplittedLeafOutput<true, true, false>(
+      node_sum_grad[0], node_sum_hess[0], config_->lambda_l1, config_->lambda_l2,
+      config_->max_delta_step, config_->path_smooth, node_count[0], 0);
+  for (int node = 0; node < num_nodes; ++node) {
+    for (const int child : {tree->left_child(node), tree->right_child(node)}) {
+      if (child >= 0) {
+        node_output[child] = FeatureHistogram::CalculateSplittedLeafOutput<true, true, true>(
+            node_sum_grad[child], node_sum_hess[child], config_->lambda_l1, config_->lambda_l2,
+            config_->max_delta_step, config_->path_smooth, node_count[child], node_output[node]);
+      } else {
+        leaf_parent_output[~child] = node_output[node];
+      }
+    }
+  }
+  return leaf_parent_output;
+}
+
 Tree* SerialTreeLearner::FitByExistingTree(const Tree* old_tree, const score_t* gradients, const score_t *hessians) const {
   auto tree = std::unique_ptr<Tree>(new Tree(*old_tree));
   CHECK_GE(data_partition_->num_leaves(), tree->num_leaves());
+  const int num_leaves = tree->num_leaves();
+  std::vector<double> leaf_sum_grad(num_leaves, 0.0f);
+  std::vector<double> leaf_sum_hess(num_leaves, kEpsilon);
   OMP_INIT_EX();
   #pragma omp parallel for num_threads(OMP_NUM_THREADS()) schedule(static)
-  for (int i = 0; i < tree->num_leaves(); ++i) {
+  for (int i = 0; i < num_leaves; ++i) {
     OMP_LOOP_EX_BEGIN();
     data_size_t cnt_leaf_data = 0;
     auto tmp_idx = data_partition_->GetIndexOnLeaf(i, &cnt_leaf_data);
@@ -264,22 +300,32 @@ Tree* SerialTreeLearner::FitByExistingTree(const Tree* old_tree, const score_t* 
       sum_grad += gradients[idx];
       sum_hess += hessians[idx];
     }
+    leaf_sum_grad[i] = sum_grad;
+    leaf_sum_hess[i] = sum_hess;
+    OMP_LOOP_EX_END();
+  }
+  OMP_THROW_EX();
+  // the root is never smoothed, so neither is the only leaf of a single-leaf tree
+  const bool use_smoothing = config_->path_smooth > kEpsilon && num_leaves > 1;
+  std::vector<double> leaf_parent_output;
+  if (use_smoothing) {
+    leaf_parent_output = RefitLeafParentOutputs(tree.get(), leaf_sum_grad, leaf_sum_hess);
+  }
+  for (int i = 0; i < num_leaves; ++i) {
     double output;
-    if ((config_->path_smooth > kEpsilon) & (i > 0)) {
+    if (use_smoothing) {
       output = FeatureHistogram::CalculateSplittedLeafOutput<true, true, true>(
-          sum_grad, sum_hess, config_->lambda_l1, config_->lambda_l2,
-          config_->max_delta_step, config_->path_smooth, cnt_leaf_data, tree->leaf_parent(i));
+          leaf_sum_grad[i], leaf_sum_hess[i], config_->lambda_l1, config_->lambda_l2,
+          config_->max_delta_step, config_->path_smooth, data_partition_->leaf_count(i), leaf_parent_output[i]);
     } else {
       output = FeatureHistogram::CalculateSplittedLeafOutput<true, true, false>(
-          sum_grad, sum_hess, config_->lambda_l1, config_->lambda_l2,
-          config_->max_delta_step, config_->path_smooth, cnt_leaf_data, 0);
+          leaf_sum_grad[i], leaf_sum_hess[i], config_->lambda_l1, config_->lambda_l2,
+          config_->max_delta_step, config_->path_smooth, data_partition_->leaf_count(i), 0);
     }
     auto old_leaf_output = tree->LeafOutput(i);
     auto new_leaf_output = output * tree->shrinkage();
     tree->SetLeafOutput(i, config_->refit_decay_rate * old_leaf_output + (1.0 - config_->refit_decay_rate) * new_leaf_output);
-    OMP_LOOP_EX_END();
   }
-  OMP_THROW_EX();
   return tree.release();
 }
 

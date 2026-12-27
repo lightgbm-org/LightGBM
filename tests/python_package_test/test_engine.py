@@ -2635,6 +2635,24 @@ def test_refit_with_one_tree_multiclass_classification():
     assert isinstance(model_refit, lgb.Booster)
 
 
+@pytest.mark.skipif(BuildInfo.has_cuda, reason="CUDA has its own implementation of refit()")
+@pytest.mark.parametrize("num_leaves", [2, 15])
+def test_refit_with_path_smooth_on_training_data_reproduces_model(num_leaves):
+    X, y = make_synthetic_regression()
+    params = {
+        "objective": "regression",
+        # refit() does not boost from average
+        "boost_from_average": False,
+        "num_leaves": num_leaves,
+        "min_data_in_leaf": 5,
+        "path_smooth": 10.0,
+        "verbose": -1,
+    }
+    model = lgb.train(params, lgb.Dataset(X, label=y), num_boost_round=5)
+    model_refit = model.refit(X, y, decay_rate=0.0)
+    np.testing.assert_allclose(model_refit.predict(X), model.predict(X), rtol=1e-5)
+
+
 def test_refit_dataset_params(rng):
     # check refit accepts dataset_params
     X, y = load_breast_cancer(return_X_y=True)
