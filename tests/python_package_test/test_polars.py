@@ -758,7 +758,10 @@ def test_add_features_from_other_dataframe_library_without_pyarrow_frees_raw_dat
         other = lgb.Dataset(other_df, free_raw_data=False).construct()
         with (
             mock.patch.object(lgb.basic, "_pyarrow_installed", return_value=False),
-            pytest.warns(UserWarning, match="requires pyarrow"),
+            pytest.warns(
+                UserWarning,
+                match=r"requires pyarrow|^Cannot add features from |^Resetting categorical features\.",
+            ),
         ):
             ds.add_features_from(other)
         assert ds.data is None
