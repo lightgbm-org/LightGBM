@@ -19,8 +19,14 @@ environment:
 
 clone_depth: 5
 
+# Re-use the pixi environment across builds, so 'pixi shell-hook' doesn't rebuild it from
+# scratch every time (~70s per job). AppVeyor restores this before 'install' and
+# invalidates it whenever 'pixi.lock' changes.
+cache:
+  - .pixi\envs -> pixi.lock
+
 install:
-  - git submodule update --init --recursive  # get `external_libs` folder
+  - git submodule update --init  # get `external_libs` folder
   - set PATH=C:\mingw-w64\x86_64-8.1.0-posix-seh-rt_v6-rev0\mingw64\bin;%PATH%
   - set PYTHON_VERSION=%CONFIGURATION%
   # yamllint disable-line rule:line-length
