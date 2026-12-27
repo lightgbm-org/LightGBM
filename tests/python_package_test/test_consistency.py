@@ -19,8 +19,9 @@ class FileLoader:
                 line = line.strip()
                 if line and not line.startswith("#"):
                     key, value = [token.strip() for token in line.split("=")]
-                    if "early_stopping" not in key:  # disable early_stopping
-                        self.params[key] = value if key not in {"num_trees", "num_threads"} else int(value)
+                    if key == "data" or "early_stopping" in key:
+                        continue
+                    self.params[key] = value if key not in {"num_trees", "num_threads"} else int(value)
 
     def load_dataset(self, suffix, is_sparse=False):
         filename = str(self.path(suffix))
@@ -123,8 +124,9 @@ def test_lambdarank():
     lgb_train = lgb.Dataset(X_train, y_train, group=group_train)
     params = dict(fd.params)
     params["force_col_wise"] = True
+    eval_at = [int(k) for k in params.pop("ndcg_eval_at").split(",")]
     gbm = lgb.LGBMRanker(**params)
-    gbm.fit(X_train, y_train, group=group_train)
+    gbm.fit(X_train, y_train, group=group_train, eval_at=eval_at)
     sk_pred = gbm.predict(X_test)
     fd.train_predict_check(lgb_train, X_test, X_test_fn, sk_pred)
     fd.file_load_check(lgb_train, ".train")
@@ -136,8 +138,10 @@ def test_xendcg():
     X_test, _, X_test_fn = fd.load_dataset(".test", is_sparse=True)
     group_train = fd.load_field(".train.query")
     lgb_train = lgb.Dataset(X_train, y_train, group=group_train)
-    gbm = lgb.LGBMRanker(**fd.params)
-    gbm.fit(X_train, y_train, group=group_train)
+    params = dict(fd.params)
+    eval_at = [int(k) for k in params.pop("ndcg_eval_at").split(",")]
+    gbm = lgb.LGBMRanker(**params)
+    gbm.fit(X_train, y_train, group=group_train, eval_at=eval_at)
     sk_pred = gbm.predict(X_test)
     fd.train_predict_check(lgb_train, X_test, X_test_fn, sk_pred)
     fd.file_load_check(lgb_train, ".train")
