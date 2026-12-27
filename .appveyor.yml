@@ -19,9 +19,8 @@ environment:
 
 clone_depth: 5
 
-# Re-use the pixi environment across builds, so 'pixi shell-hook' doesn't rebuild it from
-# scratch every time (~70s per job). AppVeyor restores this before 'install' and
-# invalidates it whenever 'pixi.lock' changes.
+# avoid re-creating some expensive-to-recreate things on every PR
+# ref: https://www.appveyor.com/docs/build-cache/
 cache:
   - .pixi\envs -> pixi.lock
 
