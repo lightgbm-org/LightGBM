@@ -42,6 +42,8 @@ env:
   # so our CI can too. Setting to a large value here just
   # to catch extreme problems
   _R_CHECK_PKG_SIZES_THRESHOLD_: 100
+  # all jobs here have the same 'TASK'
+  TASK: r-package
 
 jobs:
   test:
@@ -60,21 +62,18 @@ jobs:
           # CMake builds #
           ################
           - os: ubuntu-latest
-            task: r-package
             compiler: gcc
             r_version: 4.3
             build_type: cmake
             container: 'ubuntu:22.04'
             os-display-name: 'ubuntu22.04'
           - os: ubuntu-latest
-            task: r-package
             compiler: clang
             r_version: 4.3
             build_type: cmake
             container: 'ubuntu:22.04'
             os-display-name: 'ubuntu22.04'
           - os: windows-latest
-            task: r-package
             compiler: MINGW
             toolchain: MSYS
             r_version: 4.3
@@ -82,7 +81,6 @@ jobs:
             container: null
           # Visual Studio 2022
           - os: windows-2022
-            task: r-package
             compiler: MSVC
             toolchain: MSVC
             r_version: 4.3
@@ -92,14 +90,12 @@ jobs:
           # CRAN builds #
           ###############
           - os: windows-latest
-            task: r-package
             compiler: MINGW
             toolchain: MSYS
             r_version: 4.3
             build_type: cran
             container: null
           - os: ubuntu-latest
-            task: r-package
             compiler: gcc
             r_version: 4.3
             build_type: cran
@@ -108,7 +104,6 @@ jobs:
             produces-artifacts: 'true'
             artifact-name: r-cran-package
           - os: macos-15-intel
-            task: r-package
             compiler: clang
             # This 'r_version' is just for the display name in CI.
             # Version is locked in the pixi env.
@@ -118,7 +113,6 @@ jobs:
             pixi-env: 'r-macos-intel'
           # macos-15 = arm64
           - os: macos-15
-            task: r-package
             compiler: clang
             r_version: 4.3
             build_type: cran
@@ -192,13 +186,11 @@ jobs:
         if: startsWith(matrix.os, 'macos') || startsWith(matrix.os, 'ubuntu')
         shell: bash
         run: |
-          export TASK="${{ matrix.task }}"
           export COMPILER="${{ matrix.compiler }}"
           if [[ "${{ matrix.os }}" == "ubuntu-latest" ]]; then
               export IN_UBUNTU_BASE_CONTAINER="true"
           fi
           export BUILD_DIRECTORY="$GITHUB_WORKSPACE"
-          export LGB_VER=$(head -n 1 "${BUILD_DIRECTORY}/VERSION.txt")
           export PRODUCES_ARTIFACTS="${{ matrix.produces-artifacts }}"
           export R_VERSION="${{ matrix.r_version }}"
           export R_BUILD_TYPE="${{ matrix.build_type }}"
@@ -214,7 +206,6 @@ jobs:
           $env:R_VERSION = "${{ matrix.r_version }}"
           $env:R_BUILD_TYPE = "${{ matrix.build_type }}"
           $env:COMPILER = "${{ matrix.compiler }}"
-          $env:TASK = "${{ matrix.task }}"
           & "$env:GITHUB_WORKSPACE/.ci/test-windows.ps1"
       - name: Upload artifacts
         if: ${{ matrix.produces-artifacts == 'true' }}

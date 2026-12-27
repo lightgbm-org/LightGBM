@@ -8,6 +8,10 @@ source "$(dirname "${BASH_SOURCE[0]}")"/test-common.sh
 CONDA_ENV="test-env"
 METHOD=${METHOD:-""}
 
+if [[ $OS_NAME == "linunx" ]] && [[ $TASK == "mpi" ]]; then
+    export PATH="/usr/lib64/openmpi/bin:${PATH}"
+fi
+
 # From Python 3.13 onwards, CPython packages on conda-forge have build strings
 # with formats like "*_cp314".
 #

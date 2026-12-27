@@ -8,7 +8,19 @@ python -m venv .minimal-env
 # shellcheck disable=SC1091
 source .minimal-env/bin/activate
 
-echo "installing lightgbm and its dependencies"
+echo "installing lightgbm and its minimal dependencies"
+pip install \
+    --prefer-binary \
+    --upgrade \
+    dist/*.whl
+
+echo "installed package versions:"
+pip list
+
+echo "confirming that library is importable"
+python -c "import lightgbm"
+
+echo "installing test dependencies"
 pip install \
     --prefer-binary \
     --upgrade \
@@ -17,9 +29,6 @@ pip install \
 
 echo "installed package versions:"
 pip list
-
-echo "confirming that library is importable"
-python -c "import lightgbm"
 
 echo ""
 echo "running tests"

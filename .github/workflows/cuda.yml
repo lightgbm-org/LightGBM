@@ -21,7 +21,7 @@ permissions:
 jobs:
   test:
     # yamllint disable-line rule:line-length
-    name: ${{ matrix.task }} ${{ matrix.cuda_version }} ${{ matrix.method }} (${{ matrix.linux_version }}, ${{ matrix.compiler }}, Python ${{ matrix.python_version }})
+    name: cuda ${{ matrix.cuda_version }} ${{ matrix.method }} (${{ matrix.linux_version }}, gcc, Python ${{ matrix.python_version }})
     # yamllint disable-line rule:line-length
     # ref: https://docs.github.com/en/actions/concepts/runners/about-larger-runners#specifications-for-gpu-larger-runners
     runs-on: github-hosted-linux-gpu-amd64
@@ -29,12 +29,12 @@ jobs:
       image: nvcr.io/nvidia/cuda:${{ matrix.cuda_version }}-devel-${{ matrix.linux_version }}
       env:
         CMAKE_BUILD_PARALLEL_LEVEL: 4
-        COMPILER: ${{ matrix.compiler }}
+        COMPILER: gcc
         CONDA: /tmp/miniforge
         DEBIAN_FRONTEND: noninteractive
         METHOD: ${{ matrix.method }}
         PYTHON_VERSION: ${{ matrix.python_version }}
-        TASK: ${{ matrix.task }}
+        TASK: cuda
         SKBUILD_STRICT_CONFIG: true
       options: --gpus all
     timeout-minutes: 30
@@ -45,29 +45,21 @@ jobs:
       matrix:
         include:
           - method: wheel
-            compiler: gcc
             python_version: "3.12"
             cuda_version: "13.2.1"
             linux_version: "ubuntu24.04"
-            task: cuda
           - method: wheel
-            compiler: gcc
             python_version: "3.13"
             cuda_version: "12.9.1"
             linux_version: "ubuntu22.04"
-            task: cuda
           - method: source
-            compiler: gcc
             python_version: "3.14"
             cuda_version: "12.2.2"
             linux_version: "ubuntu22.04"
-            task: cuda
           - method: pip
-            compiler: gcc
             python_version: "3.12"
             cuda_version: "11.8.0"
             linux_version: "ubuntu20.04"
-            task: cuda
     steps:
       - name: Install latest git and sudo
         run: |
