@@ -188,3 +188,17 @@ def test_regressor(executable, tmp_path):
     reg.fit(partitions, train_params)
     y_pred = reg.predict(predict_config={})
     np.testing.assert_allclose(y_pred, reg.label_, rtol=0.2, atol=50.0)
+
+
+def test_feature_parallel_matches_serial(executable, tmp_path):
+    data = create_data(task="regression")
+    predictions = []
+    for num_machines, tree_learner in [(1, "serial"), (2, "feature")]:
+        directory = tmp_path / tree_learner
+        directory.mkdir()
+        train_params = {"objective": "regression", "num_machines": num_machines, "tree_learner": tree_learner}
+        reg = DistributedMockup(executable, directory=directory)
+        # feature-parallel training needs all the data on every machine
+        reg.fit([data] * num_machines, train_params)
+        predictions.append(reg.predict(predict_config={})[: len(data)])
+    np.testing.assert_allclose(predictions[1], predictions[0])
