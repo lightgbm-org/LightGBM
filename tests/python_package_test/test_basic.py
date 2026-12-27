@@ -74,7 +74,8 @@ def test_basic(tmp_path):
     np.testing.assert_allclose(pred_from_matr, pred_from_file)
 
     # check saved model persistence
-    bst = lgb.Booster(model_file=model_file)
+    with pytest.warns(UserWarning, match=r"^Ignoring params argument"):
+        bst = lgb.Booster(params, model_file=model_file)
     assert bst.feature_name() == feature_names
     pred_from_model_file = bst.predict(X_test)
     # we need to check the consistency of model file here, so test for exact equal
