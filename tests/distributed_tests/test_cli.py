@@ -196,7 +196,12 @@ def test_feature_parallel_matches_serial(executable, tmp_path):
     for num_machines, tree_learner in [(1, "serial"), (2, "feature")]:
         directory = tmp_path / tree_learner
         directory.mkdir()
-        train_params = {"objective": "regression", "num_machines": num_machines, "tree_learner": tree_learner}
+        train_params = {
+            "objective": "regression",
+            "device_type": "cpu",
+            "num_machines": num_machines,
+            "tree_learner": tree_learner,
+        }
         reg = DistributedMockup(executable, directory=directory)
         # feature-parallel training needs all the data on every machine
         reg.fit([data] * num_machines, train_params)
