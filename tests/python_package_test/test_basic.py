@@ -517,7 +517,8 @@ def test_add_features_from_dataframe(backend):
     ds = lgb.Dataset(data, feature_name=["x", "a"], free_raw_data=False).construct()
     other = lgb.Dataset(other_data, free_raw_data=False).construct()
 
-    ds.add_features_from(other)
+    with pytest.warns(UserWarning, match=r"^Resetting categorical features\."):
+        ds.add_features_from(other)
 
     result = ds.get_data()
     assert isinstance(result, type(data))
