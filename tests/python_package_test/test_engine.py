@@ -2608,14 +2608,28 @@ def test_refit():
     assert err_pred > new_err_pred
 
 
-def test_refit_keeps_output_of_leaves_without_new_data():
+@pytest.mark.parametrize("decay_rate", [0.75, 0.9, 1.0])
+def test_refit_only_updates_leaves_with_new_data(decay_rate):
     X, y = make_synthetic_regression()
     model = lgb.train({"objective": "regression", "verbose": -1}, lgb.Dataset(X, y), num_boost_round=1)
-    # refit on 1 row, so that only its leaf gets new data
-    model_refit = model.refit(X[:1], y[:1])
     leaves = model.predict(X, pred_leaf=True).ravel()
-    no_new_data = leaves != leaves[0]
-    np.testing.assert_array_equal(model_refit.predict(X[no_new_data]), model.predict(X[no_new_data]))
+    num_leaves = model.dump_model()["tree_info"][0]["num_leaves"]
+    assert num_leaves > 2
+
+    # only leaves 0 and 1 get new data
+    is_new = leaves < 2
+    model_refit = model.refit(X[is_new], y[is_new], decay_rate=decay_rate)
+
+    for leaf in range(num_leaves):
+        old_output = model.get_leaf_output(0, leaf)
+        refit_output = model_refit.get_leaf_output(0, leaf)
+        if leaf < 2:
+            # with 1 tree and L2 loss, the new output is the mean of the new labels in the leaf
+            new_output = y[leaves == leaf].mean()
+            assert new_output != pytest.approx(old_output)
+            assert refit_output == pytest.approx(decay_rate * old_output + (1.0 - decay_rate) * new_output)
+        else:
+            assert refit_output == old_output
 
 
 def test_refit_with_one_tree_regression():
