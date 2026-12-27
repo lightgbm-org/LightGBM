@@ -74,7 +74,8 @@ def test_basic(tmp_path):
     np.testing.assert_allclose(pred_from_matr, pred_from_file)
 
     # check saved model persistence
-    bst = lgb.Booster(params, model_file=model_file)
+    with pytest.warns(UserWarning, match=r"^Ignoring params argument"):
+        bst = lgb.Booster(params, model_file=model_file)
     assert bst.feature_name() == feature_names
     pred_from_model_file = bst.predict(X_test)
     # we need to check the consistency of model file here, so test for exact equal
@@ -407,7 +408,8 @@ def test_add_features_equal_data_on_alternating_used_unused(tmp_path, rng):
     for j in range(1, 5):
         d1 = lgb.Dataset(X[:, :j], feature_name=names[:j]).construct()
         d2 = lgb.Dataset(X[:, j:], feature_name=names[j:]).construct()
-        d1.add_features_from(d2)
+        with pytest.warns(UserWarning, match=r"^Cannot add features from |^Resetting categorical features\."):
+            d1.add_features_from(d2)
         d1name = tmp_path / "d1.txt"
         d1._dump_text(d1name)
         d = lgb.Dataset(X, feature_name=names).construct()
@@ -427,7 +429,8 @@ def test_add_features_same_booster_behaviour(tmp_path, rng):
     for j in range(1, 5):
         d1 = lgb.Dataset(X[:, :j], feature_name=names[:j]).construct()
         d2 = lgb.Dataset(X[:, j:], feature_name=names[j:]).construct()
-        d1.add_features_from(d2)
+        with pytest.warns(UserWarning, match=r"^Cannot add features from |^Resetting categorical features\."):
+            d1.add_features_from(d2)
         d = lgb.Dataset(X, feature_name=names).construct()
         y = rng.uniform(size=(100,))
         d1.set_label(y)
@@ -514,7 +517,8 @@ def test_add_features_from_dataframe(backend):
     ds = lgb.Dataset(data, feature_name=["x", "a"], free_raw_data=False).construct()
     other = lgb.Dataset(other_data, free_raw_data=False).construct()
 
-    ds.add_features_from(other)
+    with pytest.warns(UserWarning, match=r"^Resetting categorical features\."):
+        ds.add_features_from(other)
 
     result = ds.get_data()
     assert isinstance(result, type(data))
@@ -543,7 +547,8 @@ def test_add_features_from_pandas_aligns_rows_by_position(index, other_type):
     ds = lgb.Dataset(pd.DataFrame({"a": [1.0, 2.0, 3.0]}, index=index), free_raw_data=False).construct()
     other = lgb.Dataset(other_data, feature_name=["b"], free_raw_data=False).construct()
 
-    ds.add_features_from(other)
+    with pytest.warns(UserWarning, match=r"^Resetting categorical features\."):
+        ds.add_features_from(other)
 
     expected = pd.DataFrame({"a": [1.0, 2.0, 3.0], "b": [4.0, 5.0, 6.0]}, index=index)
     pd.testing.assert_frame_equal(ds.get_data(), expected)
@@ -565,7 +570,8 @@ def test_add_features_does_not_fail_if_initial_dataset_has_zero_informative_feat
     dataset_b = lgb.Dataset(arr_b).construct()
 
     original_handle = dataset_a._handle.value
-    dataset_a.add_features_from(dataset_b)
+    with pytest.warns(UserWarning, match=r"^Cannot add features from |^Resetting categorical features\."):
+        dataset_a.add_features_from(dataset_b)
     assert dataset_a.num_feature() == 6
     assert dataset_a.num_data() == 100
     assert dataset_a._handle.value == original_handle
