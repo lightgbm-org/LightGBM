@@ -1310,6 +1310,7 @@ def test_continue_train_multiclass():
     assert evals_result["valid_0"]["multi_logloss"][-1] == pytest.approx(ret)
 
 
+@pytest.mark.filterwarnings("ignore:The groups parameter is ignored by TimeSeriesSplit:UserWarning")
 def test_cv():
     X_train, y_train = make_synthetic_regression()
     params = {"verbose": -1}
