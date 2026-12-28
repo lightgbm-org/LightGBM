@@ -2,11 +2,13 @@
 from pathlib import Path
 
 import numpy as np
+import pytest
 from sklearn.datasets import load_svmlight_file
 
 import lightgbm as lgb
 
 EXAMPLES_DIR = Path(__file__).absolute().parents[2] / "examples"
+NDCG_EVAL_AT_WARNING = "Found 'ndcg_eval_at' in params. Will use it instead of 'eval_at' argument"
 
 
 class FileLoader:
@@ -19,8 +21,9 @@ class FileLoader:
                 line = line.strip()
                 if line and not line.startswith("#"):
                     key, value = [token.strip() for token in line.split("=")]
-                    if "early_stopping" not in key:  # disable early_stopping
-                        self.params[key] = value if key not in {"num_trees", "num_threads"} else int(value)
+                    if key == "data" or "early_stopping" in key:
+                        continue
+                    self.params[key] = value if key not in {"num_trees", "num_threads"} else int(value)
 
     def load_dataset(self, suffix, is_sparse=False):
         filename = str(self.path(suffix))
@@ -124,8 +127,12 @@ def test_lambdarank():
     params = dict(fd.params)
     params["force_col_wise"] = True
     gbm = lgb.LGBMRanker(**params)
-    gbm.fit(X_train, y_train, group=group_train)
-    sk_pred = gbm.predict(X_test)
+    with pytest.warns(UserWarning, match=NDCG_EVAL_AT_WARNING):
+        gbm.fit(X_train, y_train, group=group_train)
+    # The training config's ndcg_eval_at should override the default eval_at.
+    assert gbm.booster_.params["eval_at"] == "1,3,5"
+    with pytest.warns(UserWarning, match=NDCG_EVAL_AT_WARNING):
+        sk_pred = gbm.predict(X_test)
     fd.train_predict_check(lgb_train, X_test, X_test_fn, sk_pred)
     fd.file_load_check(lgb_train, ".train")
 
@@ -137,7 +144,11 @@ def test_xendcg():
     group_train = fd.load_field(".train.query")
     lgb_train = lgb.Dataset(X_train, y_train, group=group_train)
     gbm = lgb.LGBMRanker(**fd.params)
-    gbm.fit(X_train, y_train, group=group_train)
-    sk_pred = gbm.predict(X_test)
+    with pytest.warns(UserWarning, match=NDCG_EVAL_AT_WARNING):
+        gbm.fit(X_train, y_train, group=group_train)
+    # The training config's ndcg_eval_at should override the default eval_at.
+    assert gbm.booster_.params["eval_at"] == "1,3,5"
+    with pytest.warns(UserWarning, match=NDCG_EVAL_AT_WARNING):
+        sk_pred = gbm.predict(X_test)
     fd.train_predict_check(lgb_train, X_test, X_test_fn, sk_pred)
     fd.file_load_check(lgb_train, ".train")
