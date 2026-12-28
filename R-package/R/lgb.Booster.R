@@ -533,7 +533,8 @@ Booster <- R6::R6Class(
                        predleaf = FALSE,
                        predcontrib = FALSE,
                        header = FALSE,
-                       params = list()) {
+                       params = list(),
+                       predinteraction = FALSE) {
 
       self$restore_handle()
 
@@ -588,6 +589,7 @@ Booster <- R6::R6Class(
           , predleaf = predleaf
           , predcontrib = predcontrib
           , header = header
+          , predinteraction = predinteraction
         )
       )
 
@@ -604,7 +606,8 @@ Booster <- R6::R6Class(
                                       rawscore = FALSE,
                                       predleaf = FALSE,
                                       predcontrib = FALSE,
-                                      params = list()) {
+                                      params = list(),
+                                      predinteraction = FALSE) {
 
       self$restore_handle()
       ncols <- .Call(LGBM_BoosterGetNumFeature_R, private$handle)
@@ -629,6 +632,7 @@ Booster <- R6::R6Class(
         , rawscore
         , predleaf
         , predcontrib
+        , predinteraction
         , start_iteration
         , num_iteration
         , .params2str(params = params)
@@ -643,6 +647,7 @@ Booster <- R6::R6Class(
         , rawscore = as.logical(rawscore)
         , predleaf = as.logical(predleaf)
         , predcontrib = as.logical(predcontrib)
+        , predinteraction = as.logical(predinteraction)
         , params = params
       )
 
@@ -891,6 +896,8 @@ Booster <- R6::R6Class(
 #'                   in each tree in the model, outputted as integers, with one column per tree.
 #'             \item \code{"contrib"}: will return the per-feature contributions for each prediction, including an
 #'                   intercept (each feature will produce one column).
+#'             \item \code{"interaction"}: will return the SHAP interaction values for each prediction, including an
+#'                   intercept (each feature will produce one row and one column). \emph{New in version 4.8.0}
 #'             }
 #'
 #'             Note that, if using custom objectives, types "class" and "response" will not be available and will
@@ -968,6 +975,13 @@ NULL
 #'         Shapley base value. For multiclass objectives, this matrix will represent \code{num_classes} such matrices,
 #'         in the order "feature contributions for first class, feature contributions for second class, feature
 #'         contributions for third class, etc.".
+#'
+#'         For \code{type="interaction"}, will return an array of SHAP interaction values with dimensions
+#'         \code{[num_rows, num_features + 1, num_features + 1]}, or
+#'         \code{[num_rows, num_classes, num_features + 1, num_features + 1]} for multiclass objectives.
+#'         Unlike the shap package, we include an extra row and column and store the expected value at
+#'         \code{matrix[num_features + 1, num_features + 1]}. Summing each feature's row gives its Shapley value
+#'         (as returned by \code{predict(object, newdata, type = "contrib")}).
 #'
 #'         If the model was fit through function \link{lightgbm} and it was passed a factor as labels, predictions
 #'         returned from this function will retain the factor levels (either as values for \code{type="class"}, or
@@ -1059,12 +1073,15 @@ predict.lgb.Booster <- function(object,
   rawscore <- FALSE
   predleaf <- FALSE
   predcontrib <- FALSE
+  predinteraction <- FALSE
   if (type == "raw") {
     rawscore <- TRUE
   } else if (type == "leaf") {
     predleaf <- TRUE
   } else if (type == "contrib") {
     predcontrib <- TRUE
+  } else if (type == "interaction") {
+    predinteraction <- TRUE
   }
 
   pred <- object$predict(
@@ -1076,6 +1093,7 @@ predict.lgb.Booster <- function(object,
     , predcontrib =  predcontrib
     , header = header
     , params = params
+    , predinteraction = predinteraction
   )
   if (type == "class") {
     if (object$params$objective %in% .BINARY_OBJECTIVES()) {
@@ -1187,12 +1205,15 @@ lgb.configure_fast_predict <- function(model,
   rawscore <- FALSE
   predleaf <- FALSE
   predcontrib <- FALSE
+  predinteraction <- FALSE
   if (type == "raw") {
     rawscore <- TRUE
   } else if (type == "leaf") {
     predleaf <- TRUE
   } else if (type == "contrib") {
     predcontrib <- TRUE
+  } else if (type == "interaction") {
+    predinteraction <- TRUE
   }
 
   if (csr && predcontrib) {
@@ -1206,6 +1227,7 @@ lgb.configure_fast_predict <- function(model,
     , predleaf = predleaf
     , predcontrib = predcontrib
     , params = params
+    , predinteraction = predinteraction
   )
   return(invisible(model))
 }

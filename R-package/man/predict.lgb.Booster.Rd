@@ -48,6 +48,8 @@
                   in each tree in the model, outputted as integers, with one column per tree.
             \item \code{"contrib"}: will return the per-feature contributions for each prediction, including an
                   intercept (each feature will produce one column).
+            \item \code{"interaction"}: will return the SHAP interaction values for each prediction, including an
+                  intercept (each feature will produce one row and one column). \emph{New in version 4.8.0}
             }
 
             Note that, if using custom objectives, types "class" and "response" will not be available and will
@@ -101,6 +103,13 @@ For prediction types that are meant to always return one output per observation 
         Shapley base value. For multiclass objectives, this matrix will represent \code{num_classes} such matrices,
         in the order "feature contributions for first class, feature contributions for second class, feature
         contributions for third class, etc.".
+
+        For \code{type="interaction"}, will return an array of SHAP interaction values with dimensions
+        \code{[num_rows, num_features + 1, num_features + 1]}, or
+        \code{[num_rows, num_classes, num_features + 1, num_features + 1]} for multiclass objectives.
+        Unlike the shap package, we include an extra row and column and store the expected value at
+        \code{matrix[num_features + 1, num_features + 1]}. Summing each feature's row gives its Shapley value
+        (as returned by \code{predict(object, newdata, type = "contrib")}).
 
         If the model was fit through function \link{lightgbm} and it was passed a factor as labels, predictions
         returned from this function will retain the factor levels (either as values for \code{type="class"}, or

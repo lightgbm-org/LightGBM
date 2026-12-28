@@ -20,6 +20,8 @@
                   in each tree in the model, outputted as integers, with one column per tree.
             \item \code{"contrib"}: will return the per-feature contributions for each prediction, including an
                   intercept (each feature will produce one column).
+            \item \code{"interaction"}: will return the SHAP interaction values for each prediction, including an
+                  intercept (each feature will produce one row and one column). \emph{New in version 4.8.0}
             }
 
             Note that, if using custom objectives, types "class" and "response" will not be available and will
