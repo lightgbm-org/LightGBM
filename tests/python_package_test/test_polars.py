@@ -753,6 +753,12 @@ def test_add_features_from_other_dataframe_library_without_pyarrow_frees_raw_dat
     pl_df = pl.DataFrame({"a": [1.0, 2.0, 3.0]})
     pd_df = pd.DataFrame({"b": [4.0, 5.0, 6.0]})
 
+    expected_warnings = [
+        "requires pyarrow",
+        "Cannot add features from",
+        "Resetting categorical features.",
+    ]
+
     for self_df, other_df in [(pl_df, pd_df), (pd_df, pl_df)]:
         ds = lgb.Dataset(self_df, free_raw_data=False).construct()
         other = lgb.Dataset(other_df, free_raw_data=False).construct()
@@ -760,8 +766,11 @@ def test_add_features_from_other_dataframe_library_without_pyarrow_frees_raw_dat
             mock.patch.object(lgb.basic, "_pyarrow_installed", return_value=False),
             pytest.warns(
                 UserWarning,
-                match=r"requires pyarrow|^Cannot add features from |^Resetting categorical features\.",
-            ),
+                match=r"requires pyarrow|Cannot add features from|Resetting categorical features",
+            ) as record,
         ):
             ds.add_features_from(other)
         assert ds.data is None
+        messages = [str(w.message) for w in record]
+        for expected in expected_warnings:
+            assert any(expected in m for m in messages), f"expected warning not raised: {expected}"
