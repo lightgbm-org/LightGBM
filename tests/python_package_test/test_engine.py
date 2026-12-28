@@ -1289,6 +1289,49 @@ def test_continue_train_dart():
     assert evals_result["valid_0"]["l1"][-1] == pytest.approx(ret)
 
 
+@pytest.mark.parametrize("task", ["regression", "multiclass"])
+@pytest.mark.parametrize("init_source", ["booster", "file"])
+def test_continue_train_early_stopping(tmp_path, task, init_source):
+    params = {
+        "metric": "None",
+        "min_data_in_leaf": 5,
+        "objective": task,
+        "verbose": -1,
+    }
+    if task == "regression":
+        X, y = make_synthetic_regression(n_samples=1_000)
+    else:
+        X, y = make_classification(n_samples=1_000, n_classes=3, n_informative=3, random_state=42)
+        params["num_class"] = 3
+
+    X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.1, random_state=42)
+    dtrain = lgb.Dataset(X_train, label=y_train, free_raw_data=False)
+    dvalid = lgb.Dataset(X_test, label=y_test, free_raw_data=False)
+
+    init_rounds = 5
+    init_gbm = lgb.train(params, dtrain, num_boost_round=init_rounds)
+    if init_source == "file":
+        model_path = tmp_path / "init.model"
+        init_gbm.save_model(model_path)
+        init_gbm = model_path
+
+    # The constant metric makes the first new CV round the best one.
+    gbm = lgb.train(
+        params,
+        train_set=dtrain,
+        num_boost_round=10,
+        feval=constant_metric,
+        valid_sets=[dvalid],
+        init_model=init_gbm,
+        callbacks=[lgb.early_stopping(stopping_rounds=2, verbose=False)],
+    )
+
+    expected_best_iteration = init_rounds + 1
+    assert gbm.best_iteration == expected_best_iteration
+    assert gbm.current_iteration() == expected_best_iteration
+    np.testing.assert_allclose(gbm.predict(X_test), gbm.predict(X_test, num_iteration=expected_best_iteration))
+
+
 def test_continue_train_multiclass():
     X, y = load_iris(return_X_y=True)
     X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.1, random_state=42)

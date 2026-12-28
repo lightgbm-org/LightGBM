@@ -328,7 +328,8 @@ def train(
     booster.best_iteration = 0
 
     # start training
-    for i in range(init_iteration, init_iteration + num_boost_round):
+    end_iteration = init_iteration + num_boost_round
+    for i in range(init_iteration, end_iteration):
         for cb in callbacks_before_iter:
             cb(
                 callback.CallbackEnv(
@@ -336,7 +337,7 @@ def train(
                     params=params,
                     iteration=i,
                     begin_iteration=init_iteration,
-                    end_iteration=init_iteration + num_boost_round,
+                    end_iteration=end_iteration,
                     evaluation_result_list=None,
                 )
             )
@@ -357,7 +358,7 @@ def train(
                         params=params,
                         iteration=i,
                         begin_iteration=init_iteration,
-                        end_iteration=init_iteration + num_boost_round,
+                        end_iteration=end_iteration,
                         evaluation_result_list=evaluation_result_list,
                     )
                 )
