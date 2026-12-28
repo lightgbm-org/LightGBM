@@ -38,9 +38,10 @@ class Predictor {
   * \param is_raw_score True if need to predict result with raw score
   * \param predict_leaf_index True to output leaf index instead of prediction score
   * \param predict_contrib True to output feature contributions instead of prediction score
+  * \param predict_interactions True to output SHAP interaction values instead of prediction score
   */
   Predictor(Boosting* boosting, int start_iteration, int num_iteration, bool is_raw_score,
-            bool predict_leaf_index, bool predict_contrib, bool early_stop,
+            bool predict_leaf_index, bool predict_contrib, bool predict_interactions, bool early_stop,
             int early_stop_freq, double early_stop_margin) {
     early_stop_ = CreatePredictionEarlyStopInstance(
         "none", LightGBM::PredictionEarlyStopConfig());
@@ -59,10 +60,10 @@ class Predictor {
       }
     }
 
-    boosting->InitPredict(start_iteration, num_iteration, predict_contrib);
+    boosting->InitPredict(start_iteration, num_iteration, predict_contrib || predict_interactions);
     boosting_ = boosting;
     num_pred_one_row_ = boosting_->NumPredictOneRow(start_iteration,
-        num_iteration, predict_leaf_index, predict_contrib);
+        num_iteration, predict_leaf_index, predict_contrib, predict_interactions);
     num_feature_ = boosting_->MaxFeatureIdx() + 1;
     predict_buf_.resize(
         OMP_NUM_THREADS(),
@@ -106,6 +107,18 @@ class Predictor {
         boosting_->PredictContribByMap(buf, output);
       };
 
+    } else if (predict_interactions) {
+      if (boosting_->IsLinear()) {
+        Log::Fatal("Predicting SHAP interaction values is not implemented for linear trees.");
+      }
+      predict_fun_ = [=](const std::vector<std::pair<int, double>>& features,
+                         double* output) {
+        int tid = omp_get_thread_num();
+        CopyToPredictBuffer(predict_buf_[tid].data(), features);
+        boosting_->PredictInteractions(predict_buf_[tid].data(), output);
+        ClearPredictBuffer(predict_buf_[tid].data(), predict_buf_[tid].size(),
+                           features);
+      };
     } else {
       if (is_raw_score) {
         predict_fun_ = [=](const std::vector<std::pair<int, double>>& features,

@@ -124,7 +124,8 @@ class Boosting {
   */
   virtual void GetPredictAt(int data_idx, double* result, int64_t* out_len) = 0;
 
-  virtual int NumPredictOneRow(int start_iteration, int num_iteration, bool is_pred_leaf, bool is_pred_contrib) const = 0;
+  virtual int NumPredictOneRow(int start_iteration, int num_iteration, bool is_pred_leaf, bool is_pred_contrib,
+                               bool is_pred_interactions) const = 0;
 
   /*!
   * \brief Prediction for one record, not sigmoid transform
@@ -172,6 +173,13 @@ class Boosting {
 
   virtual void PredictContribByMap(const std::unordered_map<int, double>& features,
                                    std::vector<std::unordered_map<int, double>>* output) const = 0;
+
+  /*!
+  * \brief SHAP interaction values for the model's prediction of one record
+  * \param features Feature values of this record
+  * \param output Prediction result for this record, one matrix per class in the layout of Tree::PredictInteractions
+  */
+  virtual void PredictInteractions(const double* features, double* output) const = 0;
 
   /*!
   * \brief Dump model to json format string
@@ -287,7 +295,7 @@ class Boosting {
   * \brief Initial work for the prediction
   * \param start_iteration Start index of the iteration to predict
   * \param num_iteration number of used iteration
-  * \param is_pred_contrib
+  * \param is_pred_contrib True if predicting feature contributions or SHAP interaction values
   */
   virtual void InitPredict(int start_iteration, int num_iteration, bool is_pred_contrib) = 0;
 

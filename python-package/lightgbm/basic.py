@@ -17,6 +17,7 @@ from collections import OrderedDict
 from copy import deepcopy
 from enum import Enum
 from functools import cache, wraps
+from math import isqrt
 from os import SEEK_END, environ
 from os.path import getsize
 from pathlib import Path
@@ -685,6 +686,7 @@ _C_API_PREDICT_NORMAL = 0
 _C_API_PREDICT_RAW_SCORE = 1
 _C_API_PREDICT_LEAF_INDEX = 2
 _C_API_PREDICT_CONTRIB = 3
+_C_API_PREDICT_INTERACTIONS = 4
 
 """Macro definition of sparse matrix type"""
 _C_API_MATRIX_TYPE_CSR = 0
@@ -1170,6 +1172,7 @@ class _InnerPredictor:
         pred_contrib: bool = False,
         data_has_header: bool = False,
         validate_features: bool = False,
+        pred_interactions: bool = False,
     ) -> _LGBM_PredictReturnType:
         """Predict logic.
 
@@ -1204,11 +1207,16 @@ class _InnerPredictor:
 
             .. versionadded:: 4.0.0
 
+        pred_interactions : bool, optional (default=False)
+            Whether to predict SHAP interaction values.
+
+            .. versionadded:: 4.8.0
+
         Returns
         -------
         result : numpy array, scipy.sparse or list of scipy.sparse
             Prediction result.
-            Can be sparse or a list of sparse objects (each element represents predictions for one class) for feature contributions (when ``pred_contrib=True``).
+            Can be sparse or a list of sparse objects (each element represents predictions for one class) for feature contributions (when ``pred_contrib=True`` or ``pred_interactions=True``).
         """  # noqa: DOC105
         if isinstance(data, Dataset):
             raise TypeError("Cannot use Dataset instance for prediction, please use raw data instead")
@@ -1239,6 +1247,8 @@ class _InnerPredictor:
             predict_type = _C_API_PREDICT_LEAF_INDEX
         if pred_contrib:
             predict_type = _C_API_PREDICT_CONTRIB
+        if pred_interactions:
+            predict_type = _C_API_PREDICT_INTERACTIONS
 
         if isinstance(data, (str, Path)):
             with _TempFile() as f:
@@ -1254,7 +1264,10 @@ class _InnerPredictor:
                         _c_str(f.name),
                     )
                 )
-                preds = np.loadtxt(f.name, dtype=np.float64)
+                ndmin: "Literal[1, 2]" = 1
+                if pred_leaf or pred_contrib or pred_interactions or self.num_class > 1:
+                    ndmin = 2
+                preds = np.loadtxt(f.name, dtype=np.float64, ndmin=ndmin)
                 nrow = preds.shape[0]
         elif isinstance(data, scipy.sparse.csr_matrix):
             # TODO: remove 'type: ignore[assignment]' when https://github.com/lightgbm-org/LightGBM/pull/6348 is resolved.
@@ -1325,6 +1338,13 @@ class _InnerPredictor:
                 preds = preds.reshape(nrow, -1)
             else:
                 raise ValueError(f"Length of predict result ({preds.size}) cannot be divide nrow ({nrow})")
+        if pred_interactions:
+            # one square matrix per row and class
+            num_columns = isqrt(preds.shape[1] // self.num_class)
+            if self.num_class > 1:
+                preds = preds.reshape(nrow, self.num_class, num_columns, num_columns)
+            else:
+                preds = preds.reshape(nrow, num_columns, num_columns)
         return preds
 
     def __get_num_preds(
@@ -4961,6 +4981,7 @@ class Booster:
         pred_contrib: bool = False,
         data_has_header: bool = False,
         validate_features: bool = False,
+        pred_interactions: bool = False,
         **kwargs: Any,
     ) -> _LGBM_PredictReturnType:
         """Make a prediction.
@@ -4995,7 +5016,6 @@ class Booster:
             .. note::
 
                 If you want to get more explanations for your model's predictions using SHAP values,
-                like SHAP interaction values,
                 you can install the shap package (https://github.com/slundberg/shap).
                 Note that unlike the shap package, with ``pred_contrib`` we return a matrix with an extra
                 column, where the last column is the expected value.
@@ -5008,6 +5028,19 @@ class Booster:
         validate_features : bool, optional (default=False)
             If True, ensure that the features used to predict match the ones used to train.
             Used only if data is pandas DataFrame.
+        pred_interactions : bool, optional (default=False)
+            Whether to predict SHAP interaction values.
+
+            .. note::
+
+                Each sample gets one matrix (one per class for multi-class models), with one row
+                and one column per feature. Unlike the shap package, we include an extra row
+                and column and store the expected value at ``matrix[-1, -1]``.
+                Summing each feature's row gives its Shapley value
+                (as returned by ``predict(X, pred_contrib=True)``).
+
+            .. versionadded:: 4.8.0
+
         **kwargs
             Other parameters for the prediction.
 
@@ -5015,7 +5048,7 @@ class Booster:
         -------
         result : numpy array, scipy.sparse or list of scipy.sparse
             Prediction result.
-            Can be sparse or a list of sparse objects (each element represents predictions for one class) for feature contributions (when ``pred_contrib=True``).
+            Can be sparse or a list of sparse objects (each element represents predictions for one class) for feature contributions (when ``pred_contrib=True`` or ``pred_interactions=True``).
         """  # noqa: DOC105
         predictor = _InnerPredictor.from_booster(
             booster=self,
@@ -5035,6 +5068,7 @@ class Booster:
             pred_contrib=pred_contrib,
             data_has_header=data_has_header,
             validate_features=validate_features,
+            pred_interactions=pred_interactions,
         )
 
     def refit(

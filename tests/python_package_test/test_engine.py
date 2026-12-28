@@ -4283,6 +4283,24 @@ def test_predict_multiclass_classification_output_shape():
     assert bst.predict(X, pred_leaf=True).shape == (n_samples, n_classes * 2)
 
 
+@pytest.mark.parametrize("num_rows", [1, 10])
+@pytest.mark.parametrize(("objective", "num_class"), [("regression", 1), ("multiclass", 3)])
+@pytest.mark.parametrize(
+    "pred_type", [{}, {"pred_leaf": True}, {"pred_contrib": True}, {"pred_interactions": True}], ids=str
+)
+def test_predict_from_file(tmp_path, num_rows, objective, num_class, pred_type):
+    X, y = make_blobs(n_samples=100, n_features=4, centers=3, random_state=42)
+    params = {"objective": objective, "num_class": num_class, "verbosity": -1}
+    bst = lgb.train(params, lgb.Dataset(X, label=y), num_boost_round=2)
+
+    data_file = tmp_path / "data.csv"
+    np.savetxt(data_file, X[:num_rows], delimiter=",")
+    pred_from_file = bst.predict(data_file, **pred_type)
+    pred_from_array = bst.predict(X[:num_rows], **pred_type)
+    assert pred_from_file.shape == pred_from_array.shape
+    np.testing.assert_allclose(pred_from_file, pred_from_array)
+
+
 def test_average_precision_metric():
     # test against sklearn average precision metric
     X, y = load_breast_cancer(return_X_y=True)
