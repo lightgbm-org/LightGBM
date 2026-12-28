@@ -50,6 +50,7 @@ from .utils import (
     softmax,
 )
 
+EVAL_SET_DEPRECATION = "The argument 'eval_set' is deprecated"
 SKLEARN_MAJOR, SKLEARN_MINOR, *_ = _sklearn_version.split(".")
 SKLEARN_VERSION_GTE_1_6 = (int(SKLEARN_MAJOR), int(SKLEARN_MINOR)) >= (1, 6)
 SKLEARN_VERSION_GTE_1_7 = (int(SKLEARN_MAJOR), int(SKLEARN_MINOR)) >= (1, 7)
@@ -69,7 +70,13 @@ all_group_types = ("list1d_float", "list1d_int", "numpy", "pd_Series", "pa_Chunk
 
 
 def _warns_eval_set_deprecated():
-    return pytest.warns(LGBMDeprecationWarning, match="The argument 'eval_set' is deprecated")
+    return pytest.warns(LGBMDeprecationWarning, match=EVAL_SET_DEPRECATION)
+
+
+def _assert_alias_warnings(record, alias, param):
+    msg = f"Found '{alias}' in params. Will use it instead of '{param}' argument"
+    assert str(record.pop(UserWarning).message) == msg
+    assert str(record.pop(LGBMDeprecationWarning).message).startswith(EVAL_SET_DEPRECATION)
 
 
 def _create_data(task, n_samples=100, n_features=4):
@@ -261,11 +268,9 @@ def test_eval_at_aliases():
     q_test = np.loadtxt(str(rank_example_dir / "rank.test.query"))
     for alias in lgb.basic._ConfigAliases.get("eval_at"):
         gbm = lgb.LGBMRanker(n_estimators=5, **{alias: [1, 2, 3, 9]})
-        with (
-            _warns_eval_set_deprecated(),
-            pytest.warns(UserWarning, match=f"Found '{alias}' in params. Will use it instead of 'eval_at' argument"),
-        ):
+        with pytest.warns((UserWarning, LGBMDeprecationWarning)) as record:
             gbm.fit(X_train, y_train, group=q_train, eval_set=[(X_test, y_test)], eval_group=[q_test])
+        _assert_alias_warnings(record, alias, "eval_at")
         assert list(gbm.evals_result_["valid_0"].keys()) == ["ndcg@1", "ndcg@2", "ndcg@3", "ndcg@9"]
 
 
@@ -283,13 +288,9 @@ def test_objective_aliases(custom_objective):
     for alias in lgb.basic._ConfigAliases.get("objective"):
         gbm = lgb.LGBMRegressor(n_estimators=5, **{alias: obj})
         if alias != "objective":
-            with (
-                _warns_eval_set_deprecated(),
-                pytest.warns(
-                    UserWarning, match=f"Found '{alias}' in params. Will use it instead of 'objective' argument"
-                ),
-            ):
+            with pytest.warns((UserWarning, LGBMDeprecationWarning)) as record:
                 gbm.fit(X_train, y_train, eval_set=[(X_test, y_test)])
+            _assert_alias_warnings(record, alias, "objective")
         else:
             with _warns_eval_set_deprecated():
                 gbm.fit(X_train, y_train, eval_set=[(X_test, y_test)])
