@@ -197,6 +197,33 @@ def test_weighted_percentile_inside_label_range(objective):
         np.testing.assert_allclose(preds, 2.0 + 1.0 / 3.0, rtol=1e-6)
 
 
+@pytest.mark.parametrize(("objective", "alpha"), [("regression_l1", 0.5), ("quantile", 0.25), ("quantile", 0.75)])
+def test_weighted_init_score_multi_block(objective, alpha):
+    # Regression test for https://github.com/lightgbm-org/LightGBM/issues/7599
+    # With N > GLOBAL_PREFIX_SUM_BLOCK_SIZE (1024), GlobalInclusiveArgPrefixSum
+    # reduces block totals across multiple blocks via ShufflePrefixSumExclusive
+    # and GlobalInclusivePrefixSumReduceBlockKernel.
+    n = 3072
+    X = np.zeros((n, 1), dtype=np.float32)
+    y = np.arange(n, dtype=np.float32)
+    w = np.ones(n, dtype=np.float32)
+    params = {
+        "objective": objective,
+        "num_leaves": 2,
+        "min_data_in_leaf": n,
+        "learning_rate": 1e-6,
+        "verbose": -1,
+    }
+    if objective == "quantile":
+        params["alpha"] = alpha
+    train = lgb.Dataset(X, label=y, weight=w)
+    gbm = lgb.train(params, train, num_boost_round=1)
+    pred = gbm.predict(X[:1])[0]
+    expected = alpha * (n - 1)
+    # Pre-fix CUDA produced ~2047.5 for alpha=0.5 (off by +512).
+    assert abs(pred - expected) < 2.0, f"{objective} (alpha={alpha}): got {pred}, expected ~{expected}"
+
+
 def test_missing_value_handle():
     X_train = np.zeros((100, 1))
     y_train = np.zeros(100)
