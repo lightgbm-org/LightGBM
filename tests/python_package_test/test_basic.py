@@ -5,6 +5,7 @@ import re
 import signal
 import warnings
 from copy import deepcopy
+from importlib.util import find_spec
 from pathlib import Path
 
 import narwhals.stable.v2 as nw
@@ -73,7 +74,8 @@ def test_basic(tmp_path):
     np.testing.assert_allclose(pred_from_matr, pred_from_file)
 
     # check saved model persistence
-    bst = lgb.Booster(params, model_file=model_file)
+    with pytest.warns(UserWarning, match=r"^Ignoring params argument"):
+        bst = lgb.Booster(params, model_file=model_file)
     assert bst.feature_name() == feature_names
     pred_from_model_file = bst.predict(X_test)
     # we need to check the consistency of model file here, so test for exact equal
@@ -392,6 +394,13 @@ def test_add_features_throws_if_datasets_unconstructed(rng):
         d1.add_features_from(d2)
 
 
+def test_dump_text_raises_if_file_cannot_be_opened(tmp_path, rng):
+    ds = lgb.Dataset(rng.uniform(size=(10, 2)), label=rng.uniform(size=10)).construct()
+    bad_path = tmp_path / "directory_that_does_not_exist" / "dump.txt"
+    with pytest.raises(lgb.basic.LightGBMError, match="Could not open file"):
+        ds._dump_text(bad_path)
+
+
 def test_add_features_equal_data_on_alternating_used_unused(tmp_path, rng):
     X = rng.uniform(size=(100, 5))
     X[:, [1, 3]] = 0
@@ -399,7 +408,8 @@ def test_add_features_equal_data_on_alternating_used_unused(tmp_path, rng):
     for j in range(1, 5):
         d1 = lgb.Dataset(X[:, :j], feature_name=names[:j]).construct()
         d2 = lgb.Dataset(X[:, j:], feature_name=names[j:]).construct()
-        d1.add_features_from(d2)
+        with pytest.warns(UserWarning, match=r"^Cannot add features from |^Resetting categorical features\."):
+            d1.add_features_from(d2)
         d1name = tmp_path / "d1.txt"
         d1._dump_text(d1name)
         d = lgb.Dataset(X, feature_name=names).construct()
@@ -419,7 +429,8 @@ def test_add_features_same_booster_behaviour(tmp_path, rng):
     for j in range(1, 5):
         d1 = lgb.Dataset(X[:, :j], feature_name=names[:j]).construct()
         d2 = lgb.Dataset(X[:, j:], feature_name=names[j:]).construct()
-        d1.add_features_from(d2)
+        with pytest.warns(UserWarning, match=r"^Cannot add features from |^Resetting categorical features\."):
+            d1.add_features_from(d2)
         d = lgb.Dataset(X, feature_name=names).construct()
         y = rng.uniform(size=(100,))
         d1.set_label(y)
@@ -446,6 +457,9 @@ def test_add_features_from_different_sources(rng):
     n_col = 5
     X = rng.uniform(size=(n_row, n_col))
     xxs = [X, sparse.csr_matrix(X), pd.DataFrame(X)]
+    # converting between DataFrame libraries requires pyarrow
+    if find_spec("pyarrow") is not None:
+        xxs += [nw.from_numpy(X, backend=b).to_native() for b in ("pyarrow", "polars") if find_spec(b) is not None]
     names = [f"col_{i}" for i in range(n_col)]
     seq = _create_sequence_from_ndarray(X, 1, 30)
     seq_ds = lgb.Dataset(seq, feature_name=names, free_raw_data=False).construct()
@@ -453,17 +467,21 @@ def test_add_features_from_different_sources(rng):
         [X[: n_row // 2, :], X[n_row // 2 :, :]], feature_name=names, free_raw_data=False
     ).construct()
     immergeable_dds = [seq_ds, npy_list_ds]
+    categorical_warning = r"^Resetting categorical features\."
+    unavailable_data_warnings = f"^Cannot add features from |{categorical_warning}"
     for x_1 in xxs:
         # test that method works even with free_raw_data=True
         d1 = lgb.Dataset(x_1, feature_name=names, free_raw_data=True).construct()
         d2 = lgb.Dataset(x_1, feature_name=names, free_raw_data=True).construct()
-        d1.add_features_from(d2)
+        with pytest.warns(UserWarning, match=unavailable_data_warnings):
+            d1.add_features_from(d2)
         assert d1.data is None
 
         # test that method works but sets raw data to None in case of immergeable data types
         d1 = lgb.Dataset(x_1, feature_name=names, free_raw_data=False).construct()
         for d2 in immergeable_dds:
-            d1.add_features_from(d2)
+            with pytest.warns(UserWarning, match=unavailable_data_warnings):
+                d1.add_features_from(d2)
             assert d1.data is None
 
         # test that method works for different data types
@@ -472,11 +490,68 @@ def test_add_features_from_different_sources(rng):
         for idx, x_2 in enumerate(xxs, 2):
             original_type = type(d1.get_data())
             d2 = lgb.Dataset(x_2, feature_name=names, free_raw_data=False).construct()
-            d1.add_features_from(d2)
+            with pytest.warns(UserWarning, match=categorical_warning):
+                d1.add_features_from(d2)
             assert isinstance(d1.get_data(), original_type)
             assert d1.get_data().shape == (n_row, n_col * idx)
             res_feature_names += [f"D{idx}_{name}" for name in names]
             assert d1.feature_name == res_feature_names
+
+
+@pytest.mark.parametrize("backend", ["pandas", "pyarrow", "polars"])
+def test_add_features_from_dataframe(backend):
+    pytest.importorskip(backend)
+    # take `other` from another DataFrame library, which requires pyarrow
+    other_backend = "pyarrow" if backend == "pandas" else "pandas"
+    pytest.importorskip(other_backend)
+    pytest.importorskip("pyarrow")
+    data = nw.from_dict({"a": [1.0, 2.0, 3.0], "b": [4.0, 5.0, 6.0]}, backend=backend).to_native()
+    other_data = nw.from_dict(
+        {"a": [7, 8, 9], "c": [True, False, True]},
+        schema={"a": nw.Int32(), "c": nw.Boolean()},
+        backend=other_backend,
+    ).to_native()
+    if other_backend == "pandas":
+        # a non-default index must not be read as a column
+        other_data.index = [12, 10, 11]
+    ds = lgb.Dataset(data, feature_name=["x", "a"], free_raw_data=False).construct()
+    other = lgb.Dataset(other_data, free_raw_data=False).construct()
+
+    with pytest.warns(UserWarning, match=r"^Resetting categorical features\."):
+        ds.add_features_from(other)
+
+    result = ds.get_data()
+    assert isinstance(result, type(data))
+    result = nw.from_native(result)
+    assert result.columns == ds.feature_name == ["x", "a", "D2_a", "c"]
+    assert result.schema == {"x": nw.Float64(), "a": nw.Float64(), "D2_a": nw.Int32(), "c": nw.Boolean()}
+    assert result.to_dict(as_series=False) == {
+        "x": [1.0, 2.0, 3.0],
+        "a": [4.0, 5.0, 6.0],
+        "D2_a": [7, 8, 9],
+        "c": [True, False, True],
+    }
+
+
+@pytest.mark.parametrize("index", [[2, 0, 1], [10, 11, 12], [1, 1, 0]])
+@pytest.mark.parametrize("other_type", ["numpy", "scipy", "pandas"])
+def test_add_features_from_pandas_aligns_rows_by_position(index, other_type):
+    # https://github.com/lightgbm-org/LightGBM/issues/7594
+    pd = pytest.importorskip("pandas")
+    b = np.array([[4.0], [5.0], [6.0]])
+    other_data = {
+        "numpy": b,
+        "scipy": sparse.csr_matrix(b),
+        "pandas": pd.DataFrame(b, index=[7, 7, 5]),
+    }[other_type]
+    ds = lgb.Dataset(pd.DataFrame({"a": [1.0, 2.0, 3.0]}, index=index), free_raw_data=False).construct()
+    other = lgb.Dataset(other_data, feature_name=["b"], free_raw_data=False).construct()
+
+    with pytest.warns(UserWarning, match=r"^Resetting categorical features\."):
+        ds.add_features_from(other)
+
+    expected = pd.DataFrame({"a": [1.0, 2.0, 3.0], "b": [4.0, 5.0, 6.0]}, index=index)
+    pd.testing.assert_frame_equal(ds.get_data(), expected)
 
 
 def test_add_features_does_not_fail_if_initial_dataset_has_zero_informative_features(capsys, rng):
@@ -495,7 +570,8 @@ def test_add_features_does_not_fail_if_initial_dataset_has_zero_informative_feat
     dataset_b = lgb.Dataset(arr_b).construct()
 
     original_handle = dataset_a._handle.value
-    dataset_a.add_features_from(dataset_b)
+    with pytest.warns(UserWarning, match=r"^Cannot add features from |^Resetting categorical features\."):
+        dataset_a.add_features_from(dataset_b)
     assert dataset_a.num_feature() == 6
     assert dataset_a.num_data() == 100
     assert dataset_a._handle.value == original_handle
@@ -805,18 +881,12 @@ def test_list_to_1d_numpy(collection, dtype, rng):
     if collection.startswith("pd"):
         pd = pytest.importorskip("pandas")
         y = pd.Series(y)
-        if pd.api.types.is_object_dtype(y):
+        if pd.api.types.is_object_dtype(y) or pd.api.types.is_string_dtype(y):
+            ds = lgb.Dataset(np.zeros((len(y), 1)), params={"verbose": -1}).construct()
             with pytest.raises(
-                ValueError,
-                match=r"pandas dtypes must be int, float or bool\.\nFields with bad pandas dtypes: 0: object",
+                ValueError, match=r"label dtypes must be int, float or bool\.\nColumns with bad dtypes: 0: String"
             ):
-                lgb.basic._list_to_1d_numpy(data=y, dtype=np.float32, name=custom_name)
-            return
-        elif pd.api.types.is_string_dtype(y):
-            with pytest.raises(
-                ValueError, match=r"pandas dtypes must be int, float or bool\.\nFields with bad pandas dtypes: 0: str"
-            ):
-                lgb.basic._list_to_1d_numpy(data=y, dtype=np.float32, name=custom_name)
+                ds.set_label(y)
             return
 
     if isinstance(y, np.ndarray) and len(y.shape) == 2:

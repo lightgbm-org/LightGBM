@@ -40,6 +40,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         ocl-icd-opencl-dev \
         gcc \
         g++ && \
+    # remove 'apt' index metadata (not needed after installs are done)
     rm -rf /var/lib/apt/lists/*
 
 # Add OpenCL ICD file so the OpenCL loader can find the NVIDIA driver

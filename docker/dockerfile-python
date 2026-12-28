@@ -34,7 +34,10 @@ RUN apt-get update && \
     git submodule update --init --recursive && \
     sh ./build-python.sh install && \
     # clean
-    apt-get autoremove -y && apt-get clean && \
+    apt-get autoremove -y && \
+    apt-get clean && \
+    # remove 'apt' index metadata (not needed after installs are done)
+    rm -rf /var/lib/apt/lists/* && \
     conda clean -a -y && \
     cd .. && \
     rm -rf ./LightGBM

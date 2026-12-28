@@ -16,6 +16,7 @@ RUN apt-get update -y && \
         curl \
         git \
         libomp-dev && \
+    # remove 'apt' index metadata (not needed after installs are done)
     rm -rf /var/lib/apt/lists/*
 
 RUN git clone \
