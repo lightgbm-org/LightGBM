@@ -633,7 +633,7 @@ def test_plot_metrics(params, breast_cancer_split, train_data, matplotlib):
         lgb.plot_metric(evals_result1)
 
     gbm2 = lgb.LGBMClassifier(n_estimators=10, num_leaves=3, verbose=-1)
-    gbm2.fit(X_train, y_train, eval_set=[(X_test, y_test)])
+    gbm2.fit(X_train, y_train, eval_X=X_test, eval_y=y_test)
     ax4 = lgb.plot_metric(gbm2, title=None, xlabel=None, ylabel=None)
     assert isinstance(ax4, matplotlib.axes.Axes)
     assert ax4.get_title() == ""
