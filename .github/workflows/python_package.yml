@@ -99,8 +99,7 @@ jobs:
           - os: windows-2022
             task: python
             compiler: MINGW
-            python_version: '3.11'
-            pixi-env: 'py311'
+            python_version: '3.13'
           - os: ubuntu-latest
             container: &ubuntu_latest_image ubuntu:22.04
             os-display-name: &ubuntu_latest_display_name 'ubuntu22.04'
