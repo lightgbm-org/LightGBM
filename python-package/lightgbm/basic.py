@@ -3684,7 +3684,8 @@ class Dataset:
             )
         )
         was_none = self.data is None
-        old_self_data_type = type(self.data).__name__
+        # capture this before 'self.data' is possibly cleared
+        old_self_data_type = f"{type(self.data).__module__}.{type(self.data).__name__}"
         if other.data is None:
             self.data = None
         elif self.data is not None:
@@ -3713,8 +3714,8 @@ class Dataset:
                 self.data = None
         if self.data is None:
             err_msg = (
-                f"Cannot add features from {type(other.data).__name__} type of raw data to "
-                f"{old_self_data_type} type of raw data.\n"
+                f"Cannot add features from raw data of type '{type(other.data).__module__}.{type(other.data).__name__}' to "
+                f"raw data of type '{old_self_data_type}'\n"
             )
             err_msg += (
                 "Set free_raw_data=False when construct Dataset to avoid this" if was_none else "Freeing raw data"
