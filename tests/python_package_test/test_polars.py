@@ -1,4 +1,5 @@
 # coding: utf-8
+import re
 from datetime import date, datetime
 from typing import Any, Dict, Optional
 from unittest import mock
@@ -753,24 +754,31 @@ def test_add_features_from_other_dataframe_library_without_pyarrow_frees_raw_dat
     pl_df = pl.DataFrame({"a": [1.0, 2.0, 3.0]})
     pd_df = pd.DataFrame({"b": [4.0, 5.0, 6.0]})
 
-    expected_warnings = [
-        "requires pyarrow",
-        "Cannot add features from",
-        "Resetting categorical features.",
-    ]
-
     for self_df, other_df in [(pl_df, pd_df), (pd_df, pl_df)]:
         ds = lgb.Dataset(self_df, free_raw_data=False).construct()
         other = lgb.Dataset(other_df, free_raw_data=False).construct()
         with (
             mock.patch.object(lgb.basic, "_pyarrow_installed", return_value=False),
-            pytest.warns(
-                UserWarning,
-                match=r"requires pyarrow|Cannot add features from|Resetting categorical features",
-            ) as record,
+            pytest.warns(UserWarning, match=".*") as record,
         ):
             ds.add_features_from(other)
         assert ds.data is None
+
+        # all of the expected warnings should have been raised
         messages = [str(w.message) for w in record]
+        assert len(messages) == 3, f"expected exactly 3 UserWarnings to be raised. Got {len(messages)}"
+
+        # message is "Cannot add features from <other> to <self>"
+        if self_df is pl_df:
+            from_type = "pandas"
+            to_type = "polars"
+        else:
+            from_type = "polars"
+            to_type = "pandas"
+        expected_warnings = [
+            "Combining raw data from different DataFrame libraries requires pyarrow",
+            rf"Cannot add features from raw data of type '{from_type}(\.[a-z]+)*\.DataFrame' to raw data of type '{to_type}(\.[a-z]+)*\.DataFrame'",
+            "Resetting categorical features.",
+        ]
         for expected in expected_warnings:
-            assert any(expected in m for m in messages), f"expected warning not raised: {expected}"
+            assert any(re.match(expected, m) for m in messages), f"expected warning not raised: {expected}"
