@@ -324,6 +324,18 @@ def test_chunked_dataset_linear():
     valid_data.construct()
 
 
+def test_save_and_load_model_with_non_ascii_filename(tmp_path, rng):
+    X = rng.uniform(size=(100, 3))
+    y = rng.uniform(size=100)
+    bst = lgb.train({"verbose": -1}, lgb.Dataset(X, label=y), num_boost_round=2)
+    file_name = "\u00d1o\u00f1o.txt"
+    bst.save_model(tmp_path / file_name)
+    # exactly one file, with the name that was passed (on Windows, the name used to be garbled)
+    assert [p.name for p in tmp_path.iterdir()] == [file_name]
+    loaded = lgb.Booster(model_file=tmp_path / file_name)
+    np.testing.assert_allclose(loaded.predict(X), bst.predict(X))
+
+
 def test_save_dataset_subset_and_load_from_file(tmp_path, rng):
     data = rng.standard_normal(size=(100, 2))
     params = {"max_bin": 50, "min_data_in_bin": 10}

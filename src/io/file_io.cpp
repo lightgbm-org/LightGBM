@@ -8,6 +8,13 @@
 
 #include <LightGBM/utils/log.h>
 
+#if defined(_WIN32)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
+
 #include <algorithm>
 #include <cstdio>
 #include <memory>
@@ -16,6 +23,49 @@
 #include <unordered_map>
 
 namespace LightGBM {
+
+#if defined(_WIN32)
+// Converts a UTF-8 string to a wide string. Returns false if the input is not valid UTF-8.
+static bool Utf8ToWide(const std::string& utf8, std::wstring* wide) {
+  if (utf8.empty()) {
+    wide->clear();
+    return true;
+  }
+  const int size = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, utf8.c_str(), -1, nullptr, 0);
+  if (size <= 0) {
+    return false;
+  }
+  wide->assign(size, L'\0');
+  MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, utf8.c_str(), -1, &(*wide)[0], size);
+  wide->resize(size - 1);  // drop the terminating null
+  return true;
+}
+#endif
+
+// Opens a file. On Windows, fopen() reads the name in the ANSI code page, but the names that the Python
+// package passes are UTF-8, so non-ASCII names must be opened with the wide-character function instead.
+static FILE* OpenFile(const std::string& filename, const std::string& mode) {
+  FILE* file = NULL;
+#if defined(_WIN32)
+  std::wstring wide_filename;
+  std::wstring wide_mode;
+  if (Utf8ToWide(filename, &wide_filename) && Utf8ToWide(mode, &wide_mode)) {
+#if _MSC_VER
+    _wfopen_s(&file, wide_filename.c_str(), wide_mode.c_str());
+#else
+    file = _wfopen(wide_filename.c_str(), wide_mode.c_str());
+#endif
+    return file;
+  }
+  // not valid UTF-8 (for example, a name in the ANSI code page): keep the previous behavior
+#endif
+#if _MSC_VER
+  fopen_s(&file, filename.c_str(), mode.c_str());
+#else
+  file = fopen(filename.c_str(), mode.c_str());
+#endif
+  return file;
+}
 
 struct LocalFile : VirtualFileReader, VirtualFileWriter {
   LocalFile(const std::string& filename, const std::string& mode)
@@ -28,11 +78,7 @@ struct LocalFile : VirtualFileReader, VirtualFileWriter {
 
   bool Init() {
     if (file_ == NULL) {
-#if _MSC_VER
-      fopen_s(&file_, filename_.c_str(), mode_.c_str());
-#else
-      file_ = fopen(filename_.c_str(), mode_.c_str());
-#endif
+      file_ = OpenFile(filename_, mode_);
     }
     return file_ != NULL;
   }
