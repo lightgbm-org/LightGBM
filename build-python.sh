@@ -200,7 +200,6 @@ fi
 create_isolated_source_dir() {
     rm -rf \
         ./lightgbm-python \
-        ./lightgbm \
         ./python-package/build \
         ./python-package/build_cpp \
         ./python-package/compile \
@@ -337,7 +336,6 @@ if test "${INSTALL}" = true; then
     if test "${PRECOMPILE}" = true; then
         BUILD_SDIST=false
         BUILD_WHEEL=true
-        BUILD_ARGS=""
         rm -rf \
             ./cmake \
             ./CMakeLists.txt \

@@ -56,7 +56,7 @@ class EarlyStopException(Exception):
 
         .. versionadded:: 4.7.0
             ``best_score`` is stored on the instance as a list of ``lightgbm.EvalResult`` objects.
-        """
+        """  # noqa: DOC105
         super().__init__()
         self.best_iteration = best_iteration
         self.best_score: List[EvalResult] = [EvalResult(*score_tuple) for score_tuple in best_score]
@@ -113,8 +113,8 @@ def log_evaluation(period: int = 1, show_stdv: bool = True) -> _LogEvaluationCal
     By default, standard output resource is used.
     Use ``register_logger()`` function to register a custom logger.
 
-    Note
-    ----
+    Notes
+    -----
     Requires at least one validation data.
 
     Parameters
@@ -129,7 +129,7 @@ def log_evaluation(period: int = 1, show_stdv: bool = True) -> _LogEvaluationCal
     -------
     callback : _LogEvaluationCallback
         The callback that logs the evaluation results every ``period`` boosting iteration(s).
-    """
+    """  # noqa: DOC105
     return _LogEvaluationCallback(period=period, show_stdv=show_stdv)
 
 
@@ -211,7 +211,7 @@ def record_evaluation(eval_result: Dict[str, Dict[str, List[Any]]]) -> Callable:
     -------
     callback : _RecordEvaluationCallback
         The callback that records the evaluation history into the passed dictionary.
-    """
+    """  # noqa: DOC105
     return _RecordEvaluationCallback(eval_result=eval_result)
 
 
@@ -270,7 +270,7 @@ def reset_parameter(**kwargs: Union[list, Callable]) -> Callable:
     -------
     callback : _ResetParameterCallback
         The callback that resets the parameter after the first iteration.
-    """
+    """  # noqa: DOC105
     return _ResetParameterCallback(**kwargs)
 
 
@@ -325,6 +325,10 @@ class _EarlyStoppingCallback:
     def _init(self, env: CallbackEnv) -> None:
         if env.evaluation_result_list is None or env.evaluation_result_list == []:
             raise ValueError("For early stopping, at least one dataset and eval metric is required for evaluation")
+
+        # re-evaluate here, so a callback re-used across training runs is not left
+        # permanently disabled by an earlier run (for example, one using dart boosting)
+        self.enabled = _should_enable_early_stopping(self.stopping_rounds)
 
         is_dart = any(env.params.get(alias, "") == "dart" for alias in _ConfigAliases.get("boosting"))
         if is_dart:
@@ -454,8 +458,11 @@ def _should_enable_early_stopping(stopping_rounds: Any) -> bool:
     activated (i.e. stopping_rounds > 0).  It also provides an informative error if the
     type is not int.
     """
-    if not isinstance(stopping_rounds, int):
+    # 'bool' is technically an int, avoid accidentally treating `stopping_rounds=True` as `stopping_rounds=1`,
+    # which is really unlikely to be intentional
+    if isinstance(stopping_rounds, bool) or not isinstance(stopping_rounds, int):
         raise TypeError(f"early_stopping_round should be an integer. Got '{type(stopping_rounds).__name__}'")
+
     return stopping_rounds > 0
 
 
@@ -502,7 +509,7 @@ def early_stopping(
     -------
     callback : _EarlyStoppingCallback
         The callback that activates early stopping.
-    """
+    """  # noqa: DOC105
     return _EarlyStoppingCallback(
         stopping_rounds=stopping_rounds,
         first_metric_only=first_metric_only,

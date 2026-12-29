@@ -1,4 +1,7 @@
-FROM ubuntu:20.04
+FROM ubuntu:24.04
+
+ARG LIGHTGBM_GIT_REF=stable
+ARG LIGHTGBM_GIT_URL=https://github.com/lightgbm-org/LightGBM.git
 
 ENV \
     DEBIAN_FRONTEND=noninteractive \
@@ -7,30 +10,27 @@ ENV \
 
 RUN apt-get update -y && \
     apt-get install -y --no-install-recommends \
-        ca-certificates \
-        curl \
         build-essential \
-        gcc \
-        g++ \
+        ca-certificates \
+        cmake \
+        curl \
         git \
         libomp-dev && \
+    # remove 'apt' index metadata (not needed after installs are done)
     rm -rf /var/lib/apt/lists/*
 
-RUN curl -L -o cmake.sh https://github.com/Kitware/CMake/releases/download/v3.29.2/cmake-3.29.2-linux-x86_64.sh && \
-    chmod +x cmake.sh && \
-    sh ./cmake.sh --prefix=/usr/local --skip-license && \
-    rm cmake.sh
-
 RUN git clone \
-        --recursive \
-        --branch stable \
-        --depth 1 \
-        https://github.com/lightgbm-org/LightGBM && \
+        "${LIGHTGBM_GIT_URL}" \
+        LightGBM && \
     cd ./LightGBM && \
+    # refs not reachable from any branch (like pull request merge commits) have to be fetched explicitly
+    { git checkout "${LIGHTGBM_GIT_REF}" || \
+      { git fetch origin "${LIGHTGBM_GIT_REF}" && git checkout FETCH_HEAD; }; } && \
+    git submodule update --init --recursive && \
     cmake -B build -S . && \
     cmake --build build -j4 && \
     cmake --install build && \
-    cd "${HOME}" && \
-    rm -rf LightGBM
+    cd .. && \
+    rm -rf ./LightGBM
 
 ENTRYPOINT ["lightgbm"]
