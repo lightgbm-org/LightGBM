@@ -197,21 +197,23 @@ def test_weighted_percentile_inside_label_range(objective):
         np.testing.assert_allclose(preds, 2.0 + 1.0 / 3.0, rtol=1e-6)
 
 
-@pytest.mark.parametrize(("objective", "alpha"), [("regression_l1", 0.5), ("quantile", 0.25), ("quantile", 0.75)])
+@pytest.mark.parametrize(
+    ("objective", "alpha"),
+    # With 3 blocks of 1024 uniform-weight rows, these quantiles land in blocks 0, 1, and 2.
+    [("regression_l1", 0.5), ("quantile", 0.25), ("quantile", 0.75)],
+)
 def test_weighted_init_score_multi_block(objective, alpha):
     # Regression test for https://github.com/lightgbm-org/LightGBM/issues/7599
-    # With N > GLOBAL_PREFIX_SUM_BLOCK_SIZE (1024), GlobalInclusiveArgPrefixSum
-    # reduces block totals across multiple blocks via ShufflePrefixSumExclusive
-    # and GlobalInclusivePrefixSumReduceBlockKernel.
+    # 3 * GLOBAL_PREFIX_SUM_BLOCK_SIZE (1024) forces cross-block offset reduction
+    # in GlobalInclusiveArgPrefixSum / ShufflePrefixSumExclusive.
     n = 3072
+    # Constant feature prevents splits so prediction isolates BoostFromScore.
     X = np.zeros((n, 1), dtype=np.float32)
     y = np.arange(n, dtype=np.float32)
     w = np.ones(n, dtype=np.float32)
     params = {
         "objective": objective,
         "num_leaves": 2,
-        "min_data_in_leaf": n,
-        "learning_rate": 1e-6,
         "verbose": -1,
     }
     if objective == "quantile":
