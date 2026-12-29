@@ -50,7 +50,6 @@ from .utils import (
     softmax,
 )
 
-EVAL_SET_DEPRECATION = "The argument 'eval_set' is deprecated"
 SKLEARN_MAJOR, SKLEARN_MINOR, *_ = _sklearn_version.split(".")
 SKLEARN_VERSION_GTE_1_6 = (int(SKLEARN_MAJOR), int(SKLEARN_MINOR)) >= (1, 6)
 SKLEARN_VERSION_GTE_1_7 = (int(SKLEARN_MAJOR), int(SKLEARN_MINOR)) >= (1, 7)
@@ -67,16 +66,6 @@ all_tasks = tuple(task_to_model_factory.keys())
 all_x_types = ("list2d", "numpy", "pd_DataFrame", "pa_Table", "pl_DataFrame", "scipy_csc", "scipy_csr")
 all_y_types = ("list1d", "numpy", "pd_Series", "pd_DataFrame", "pa_ChunkedArray", "pl_Series")
 all_group_types = ("list1d_float", "list1d_int", "numpy", "pd_Series", "pa_ChunkedArray", "pl_Series")
-
-
-def _warns_eval_set_deprecated():
-    return pytest.warns(LGBMDeprecationWarning, match=EVAL_SET_DEPRECATION)
-
-
-def _assert_alias_warnings(record, alias, param):
-    msg = f"Found '{alias}' in params. Will use it instead of '{param}' argument"
-    assert str(record.pop(UserWarning).message) == msg
-    assert str(record.pop(LGBMDeprecationWarning).message).startswith(EVAL_SET_DEPRECATION)
 
 
 def _create_data(task, n_samples=100, n_features=4):
@@ -182,8 +171,7 @@ def test_binary():
     X, y = load_breast_cancer(return_X_y=True)
     X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.1, random_state=42)
     gbm = lgb.LGBMClassifier(n_estimators=50, verbose=-1)
-    with _warns_eval_set_deprecated():
-        gbm.fit(X_train, y_train, eval_set=[(X_test, y_test)], callbacks=[lgb.early_stopping(5)])
+    gbm.fit(X_train, y_train, eval_X=X_test, eval_y=y_test, callbacks=[lgb.early_stopping(5)])
     ret = log_loss(y_test, gbm.predict_proba(X_test))
     assert ret < 0.12
     assert gbm.evals_result_["valid_0"]["binary_logloss"][gbm.best_iteration_ - 1] == pytest.approx(ret)
@@ -193,8 +181,7 @@ def test_regression():
     X, y = make_synthetic_regression()
     X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.1, random_state=42)
     gbm = lgb.LGBMRegressor(n_estimators=50, verbose=-1)
-    with _warns_eval_set_deprecated():
-        gbm.fit(X_train, y_train, eval_set=[(X_test, y_test)], callbacks=[lgb.early_stopping(5)])
+    gbm.fit(X_train, y_train, eval_X=X_test, eval_y=y_test, callbacks=[lgb.early_stopping(5)])
     ret = mean_squared_error(y_test, gbm.predict(X_test))
     assert ret < 174
     assert gbm.evals_result_["valid_0"]["l2"][gbm.best_iteration_ - 1] == pytest.approx(ret)
@@ -205,8 +192,7 @@ def test_multiclass():
     X, y = load_digits(n_class=10, return_X_y=True)
     X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.1, random_state=42)
     gbm = lgb.LGBMClassifier(n_estimators=50, verbose=-1)
-    with _warns_eval_set_deprecated():
-        gbm.fit(X_train, y_train, eval_set=[(X_test, y_test)], callbacks=[lgb.early_stopping(5)])
+    gbm.fit(X_train, y_train, eval_X=X_test, eval_y=y_test, callbacks=[lgb.early_stopping(5)])
     ret = multi_error(y_test, gbm.predict(X_test))
     assert ret < 0.05
     ret = multi_logloss(y_test, gbm.predict_proba(X_test))
@@ -222,16 +208,16 @@ def test_lambdarank():
     q_train = np.loadtxt(str(rank_example_dir / "rank.train.query"))
     q_test = np.loadtxt(str(rank_example_dir / "rank.test.query"))
     gbm = lgb.LGBMRanker(n_estimators=50)
-    with _warns_eval_set_deprecated():
-        gbm.fit(
-            X_train,
-            y_train,
-            group=q_train,
-            eval_set=[(X_test, y_test)],
-            eval_group=[q_test],
-            eval_at=[1, 3],
-            callbacks=[lgb.early_stopping(10), lgb.reset_parameter(learning_rate=lambda x: max(0.01, 0.1 - 0.01 * x))],
-        )
+    gbm.fit(
+        X_train,
+        y_train,
+        group=q_train,
+        eval_X=X_test,
+        eval_y=y_test,
+        eval_group=[q_test],
+        eval_at=[1, 3],
+        callbacks=[lgb.early_stopping(10), lgb.reset_parameter(learning_rate=lambda x: max(0.01, 0.1 - 0.01 * x))],
+    )
     assert gbm.best_iteration_ <= 24
     assert gbm.best_score_["valid_0"]["ndcg@1"] > 0.5674
     assert gbm.best_score_["valid_0"]["ndcg@3"] > 0.578
@@ -244,17 +230,17 @@ def test_xendcg():
     q_train = np.loadtxt(str(xendcg_example_dir / "rank.train.query"))
     q_test = np.loadtxt(str(xendcg_example_dir / "rank.test.query"))
     gbm = lgb.LGBMRanker(n_estimators=50, objective="rank_xendcg", random_state=5, n_jobs=1)
-    with _warns_eval_set_deprecated():
-        gbm.fit(
-            X_train,
-            y_train,
-            group=q_train,
-            eval_set=[(X_test, y_test)],
-            eval_group=[q_test],
-            eval_at=[1, 3],
-            eval_metric="ndcg",
-            callbacks=[lgb.early_stopping(10), lgb.reset_parameter(learning_rate=lambda x: max(0.01, 0.1 - 0.01 * x))],
-        )
+    gbm.fit(
+        X_train,
+        y_train,
+        group=q_train,
+        eval_X=X_test,
+        eval_y=y_test,
+        eval_group=[q_test],
+        eval_at=[1, 3],
+        eval_metric="ndcg",
+        callbacks=[lgb.early_stopping(10), lgb.reset_parameter(learning_rate=lambda x: max(0.01, 0.1 - 0.01 * x))],
+    )
     assert gbm.best_iteration_ <= 24
     assert gbm.best_score_["valid_0"]["ndcg@1"] > 0.6211
     assert gbm.best_score_["valid_0"]["ndcg@3"] > 0.6253
@@ -268,9 +254,8 @@ def test_eval_at_aliases():
     q_test = np.loadtxt(str(rank_example_dir / "rank.test.query"))
     for alias in lgb.basic._ConfigAliases.get("eval_at"):
         gbm = lgb.LGBMRanker(n_estimators=5, **{alias: [1, 2, 3, 9]})
-        with pytest.warns((UserWarning, LGBMDeprecationWarning)) as record:
-            gbm.fit(X_train, y_train, group=q_train, eval_set=[(X_test, y_test)], eval_group=[q_test])
-        _assert_alias_warnings(record, alias, "eval_at")
+        with pytest.warns(UserWarning, match=f"Found '{alias}' in params. Will use it instead of 'eval_at' argument"):
+            gbm.fit(X_train, y_train, group=q_train, eval_X=X_test, eval_y=y_test, eval_group=[q_test])
         assert list(gbm.evals_result_["valid_0"].keys()) == ["ndcg@1", "ndcg@2", "ndcg@3", "ndcg@9"]
 
 
@@ -288,12 +273,12 @@ def test_objective_aliases(custom_objective):
     for alias in lgb.basic._ConfigAliases.get("objective"):
         gbm = lgb.LGBMRegressor(n_estimators=5, **{alias: obj})
         if alias != "objective":
-            with pytest.warns((UserWarning, LGBMDeprecationWarning)) as record:
-                gbm.fit(X_train, y_train, eval_set=[(X_test, y_test)])
-            _assert_alias_warnings(record, alias, "objective")
+            with pytest.warns(
+                UserWarning, match=f"Found '{alias}' in params. Will use it instead of 'objective' argument"
+            ):
+                gbm.fit(X_train, y_train, eval_X=X_test, eval_y=y_test)
         else:
-            with _warns_eval_set_deprecated():
-                gbm.fit(X_train, y_train, eval_set=[(X_test, y_test)])
+            gbm.fit(X_train, y_train, eval_X=X_test, eval_y=y_test)
         assert list(gbm.evals_result_["valid_0"].keys()) == [metric_name]
         evals.append(gbm.evals_result_["valid_0"][metric_name])
     evals_t = np.array(evals).T
@@ -308,8 +293,7 @@ def test_regression_with_custom_objective():
     X, y = make_synthetic_regression()
     X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.1, random_state=42)
     gbm = lgb.LGBMRegressor(n_estimators=50, verbose=-1, objective=objective_ls)
-    with _warns_eval_set_deprecated():
-        gbm.fit(X_train, y_train, eval_set=[(X_test, y_test)], callbacks=[lgb.early_stopping(5)])
+    gbm.fit(X_train, y_train, eval_X=X_test, eval_y=y_test, callbacks=[lgb.early_stopping(5)])
     ret = mean_squared_error(y_test, gbm.predict(X_test))
     assert ret < 174
     assert gbm.evals_result_["valid_0"]["l2"][gbm.best_iteration_ - 1] == pytest.approx(ret)
@@ -319,8 +303,7 @@ def test_binary_classification_with_custom_objective():
     X, y = load_digits(n_class=2, return_X_y=True)
     X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.1, random_state=42)
     gbm = lgb.LGBMClassifier(n_estimators=50, verbose=-1, objective=logregobj)
-    with _warns_eval_set_deprecated():
-        gbm.fit(X_train, y_train, eval_set=[(X_test, y_test)], callbacks=[lgb.early_stopping(5)])
+    gbm.fit(X_train, y_train, eval_X=X_test, eval_y=y_test, callbacks=[lgb.early_stopping(5)])
     # prediction result is actually not transformed (is raw) due to custom objective
     y_pred_raw = gbm.predict_proba(X_test)
     assert not np.all(y_pred_raw >= 0)
@@ -385,13 +368,13 @@ def test_grid_search():
     grid_params = {"boosting_type": ["rf", "gbdt"], "n_estimators": [4, 6], "reg_alpha": [0.01, 0.005]}
     evals_result = {}
     fit_params = {
-        "eval_set": [(X_val, y_val)],
+        "eval_X": X_val,
+        "eval_y": y_val,
         "eval_metric": constant_metric,
         "callbacks": [lgb.early_stopping(2), lgb.record_evaluation(evals_result)],
     }
     grid = GridSearchCV(estimator=lgb.LGBMClassifier(**params), param_grid=grid_params, cv=2)
-    with _warns_eval_set_deprecated():
-        grid.fit(X_train, y_train, **fit_params)
+    grid.fit(X_train, y_train, **fit_params)
     score = grid.score(X_test, y_test)  # utilizes GridSearchCV default refit=True
     assert grid.best_params_["boosting_type"] in ["rf", "gbdt"]
     assert grid.best_params_["n_estimators"] in [4, 6]
@@ -417,12 +400,16 @@ def test_random_search(rng):
         "n_estimators": rng.integers(low=3, high=10, size=(n_iter,)).tolist(),
         "reg_alpha": rng.uniform(low=0.01, high=0.06, size=(n_iter,)).tolist(),
     }
-    fit_params = {"eval_set": [(X_val, y_val)], "eval_metric": constant_metric, "callbacks": [lgb.early_stopping(2)]}
+    fit_params = {
+        "eval_X": X_val,
+        "eval_y": y_val,
+        "eval_metric": constant_metric,
+        "callbacks": [lgb.early_stopping(2)],
+    }
     rand = RandomizedSearchCV(
         estimator=lgb.LGBMClassifier(**params), param_distributions=param_dist, cv=2, n_iter=n_iter, random_state=42
     )
-    with _warns_eval_set_deprecated():
-        rand.fit(X_train, y_train, **fit_params)
+    rand.fit(X_train, y_train, **fit_params)
     score = rand.score(X_test, y_test)  # utilizes RandomizedSearchCV default refit=True
     assert rand.best_params_["boosting_type"] in ["rf", "gbdt"]
     assert rand.best_params_["n_estimators"] in list(range(3, 10))
@@ -740,14 +727,14 @@ def test_joblib(tmp_path):
     X, y = make_synthetic_regression()
     X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.1, random_state=42)
     gbm = lgb.LGBMRegressor(n_estimators=10, objective=custom_asymmetric_obj, verbose=-1, importance_type="split")
-    with _warns_eval_set_deprecated():
-        gbm.fit(
-            X_train,
-            y_train,
-            eval_set=[(X_train, y_train), (X_test, y_test)],
-            eval_metric=mse,
-            callbacks=[lgb.early_stopping(5), lgb.reset_parameter(learning_rate=list(np.arange(1, 0, -0.1)))],
-        )
+    gbm.fit(
+        X_train,
+        y_train,
+        eval_X=(X_train, X_test),
+        eval_y=(y_train, y_test),
+        eval_metric=mse,
+        callbacks=[lgb.early_stopping(5), lgb.reset_parameter(learning_rate=list(np.arange(1, 0, -0.1)))],
+    )
     model_path_pkl = str(tmp_path / "lgb.pkl")
     joblib.dump(gbm, model_path_pkl)  # test model with custom functions
     gbm_pickle = joblib.load(model_path_pkl)
@@ -1124,8 +1111,7 @@ def test_evaluate_train_set():
     X, y = make_synthetic_regression()
     X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.1, random_state=42)
     gbm = lgb.LGBMRegressor(n_estimators=10, verbose=-1)
-    with _warns_eval_set_deprecated():
-        gbm.fit(X_train, y_train, eval_set=[(X_train, y_train), (X_test, y_test)])
+    gbm.fit(X_train, y_train, eval_X=(X_train, X_test), eval_y=(y_train, y_test))
     assert len(gbm.evals_result_) == 2
     assert "training" in gbm.evals_result_
     assert len(gbm.evals_result_["training"]) == 1
@@ -1139,43 +1125,37 @@ def test_metrics():
     X, y = make_synthetic_regression()
     y = abs(y)
     params = {"n_estimators": 2, "verbose": -1}
-    params_fit = {"X": X, "y": y, "eval_set": (X, y)}
+    params_fit = {"X": X, "y": y, "eval_X": X, "eval_y": y}
 
     # no custom objective, no custom metric
     # default metric
-    with _warns_eval_set_deprecated():
-        gbm = lgb.LGBMRegressor(**params).fit(**params_fit)
+    gbm = lgb.LGBMRegressor(**params).fit(**params_fit)
     assert len(gbm.evals_result_["training"]) == 1
     assert "l2" in gbm.evals_result_["training"]
 
     # non-default metric
-    with _warns_eval_set_deprecated():
-        gbm = lgb.LGBMRegressor(metric="mape", **params).fit(**params_fit)
+    gbm = lgb.LGBMRegressor(metric="mape", **params).fit(**params_fit)
     assert len(gbm.evals_result_["training"]) == 1
     assert "mape" in gbm.evals_result_["training"]
 
     # no metric
-    with _warns_eval_set_deprecated():
-        gbm = lgb.LGBMRegressor(metric="None", **params).fit(**params_fit)
+    gbm = lgb.LGBMRegressor(metric="None", **params).fit(**params_fit)
     assert gbm.evals_result_ == {}
 
     # non-default metric in eval_metric
-    with _warns_eval_set_deprecated():
-        gbm = lgb.LGBMRegressor(**params).fit(eval_metric="mape", **params_fit)
+    gbm = lgb.LGBMRegressor(**params).fit(eval_metric="mape", **params_fit)
     assert len(gbm.evals_result_["training"]) == 2
     assert "l2" in gbm.evals_result_["training"]
     assert "mape" in gbm.evals_result_["training"]
 
     # non-default metric with non-default metric in eval_metric
-    with _warns_eval_set_deprecated():
-        gbm = lgb.LGBMRegressor(metric="gamma", **params).fit(eval_metric="mape", **params_fit)
+    gbm = lgb.LGBMRegressor(metric="gamma", **params).fit(eval_metric="mape", **params_fit)
     assert len(gbm.evals_result_["training"]) == 2
     assert "gamma" in gbm.evals_result_["training"]
     assert "mape" in gbm.evals_result_["training"]
 
     # non-default metric with multiple metrics in eval_metric
-    with _warns_eval_set_deprecated():
-        gbm = lgb.LGBMRegressor(metric="gamma", **params).fit(eval_metric=["l2", "mape"], **params_fit)
+    gbm = lgb.LGBMRegressor(metric="gamma", **params).fit(eval_metric=["l2", "mape"], **params_fit)
     assert len(gbm.evals_result_["training"]) == 3
     assert "gamma" in gbm.evals_result_["training"]
     assert "l2" in gbm.evals_result_["training"]
@@ -1187,55 +1167,46 @@ def test_metrics():
     params_fit_classification = {
         "X": X_classification,
         "y": y_classification,
-        "eval_set": (X_classification, y_classification),
+        "eval_X": X_classification,
+        "eval_y": y_classification,
+        "eval_names": ["training"],
     }
-    with _warns_eval_set_deprecated():
-        gbm = lgb.LGBMClassifier(**params_classification).fit(
-            eval_metric=["fair", "error"], **params_fit_classification
-        )
+    gbm = lgb.LGBMClassifier(**params_classification).fit(eval_metric=["fair", "error"], **params_fit_classification)
     assert len(gbm.evals_result_["training"]) == 3
     assert "fair" in gbm.evals_result_["training"]
     assert "binary_error" in gbm.evals_result_["training"]
     assert "binary_logloss" in gbm.evals_result_["training"]
 
     # default metric for non-default objective
-    with _warns_eval_set_deprecated():
-        gbm = lgb.LGBMRegressor(objective="regression_l1", **params).fit(**params_fit)
+    gbm = lgb.LGBMRegressor(objective="regression_l1", **params).fit(**params_fit)
     assert len(gbm.evals_result_["training"]) == 1
     assert "l1" in gbm.evals_result_["training"]
 
     # non-default metric for non-default objective
-    with _warns_eval_set_deprecated():
-        gbm = lgb.LGBMRegressor(objective="regression_l1", metric="mape", **params).fit(**params_fit)
+    gbm = lgb.LGBMRegressor(objective="regression_l1", metric="mape", **params).fit(**params_fit)
     assert len(gbm.evals_result_["training"]) == 1
     assert "mape" in gbm.evals_result_["training"]
 
     # no metric
-    with _warns_eval_set_deprecated():
-        gbm = lgb.LGBMRegressor(objective="regression_l1", metric="None", **params).fit(**params_fit)
+    gbm = lgb.LGBMRegressor(objective="regression_l1", metric="None", **params).fit(**params_fit)
     assert gbm.evals_result_ == {}
 
     # non-default metric in eval_metric for non-default objective
-    with _warns_eval_set_deprecated():
-        gbm = lgb.LGBMRegressor(objective="regression_l1", **params).fit(eval_metric="mape", **params_fit)
+    gbm = lgb.LGBMRegressor(objective="regression_l1", **params).fit(eval_metric="mape", **params_fit)
     assert len(gbm.evals_result_["training"]) == 2
     assert "l1" in gbm.evals_result_["training"]
     assert "mape" in gbm.evals_result_["training"]
 
     # non-default metric with non-default metric in eval_metric for non-default objective
-    with _warns_eval_set_deprecated():
-        gbm = lgb.LGBMRegressor(objective="regression_l1", metric="gamma", **params).fit(
-            eval_metric="mape", **params_fit
-        )
+    gbm = lgb.LGBMRegressor(objective="regression_l1", metric="gamma", **params).fit(eval_metric="mape", **params_fit)
     assert len(gbm.evals_result_["training"]) == 2
     assert "gamma" in gbm.evals_result_["training"]
     assert "mape" in gbm.evals_result_["training"]
 
     # non-default metric with multiple metrics in eval_metric for non-default objective
-    with _warns_eval_set_deprecated():
-        gbm = lgb.LGBMRegressor(objective="regression_l1", metric="gamma", **params).fit(
-            eval_metric=["l2", "mape"], **params_fit
-        )
+    gbm = lgb.LGBMRegressor(objective="regression_l1", metric="gamma", **params).fit(
+        eval_metric=["l2", "mape"], **params_fit
+    )
     assert len(gbm.evals_result_["training"]) == 3
     assert "gamma" in gbm.evals_result_["training"]
     assert "l2" in gbm.evals_result_["training"]
@@ -1243,60 +1214,50 @@ def test_metrics():
 
     # custom objective, no custom metric
     # default regression metric for custom objective
-    with _warns_eval_set_deprecated():
-        gbm = lgb.LGBMRegressor(objective=custom_dummy_obj, **params).fit(**params_fit)
+    gbm = lgb.LGBMRegressor(objective=custom_dummy_obj, **params).fit(**params_fit)
     assert len(gbm.evals_result_["training"]) == 1
     assert "l2" in gbm.evals_result_["training"]
 
     # non-default regression metric for custom objective
-    with _warns_eval_set_deprecated():
-        gbm = lgb.LGBMRegressor(objective=custom_dummy_obj, metric="mape", **params).fit(**params_fit)
+    gbm = lgb.LGBMRegressor(objective=custom_dummy_obj, metric="mape", **params).fit(**params_fit)
     assert len(gbm.evals_result_["training"]) == 1
     assert "mape" in gbm.evals_result_["training"]
 
     # multiple regression metrics for custom objective
-    with _warns_eval_set_deprecated():
-        gbm = lgb.LGBMRegressor(objective=custom_dummy_obj, metric=["l1", "gamma"], **params).fit(**params_fit)
+    gbm = lgb.LGBMRegressor(objective=custom_dummy_obj, metric=["l1", "gamma"], **params).fit(**params_fit)
     assert len(gbm.evals_result_["training"]) == 2
     assert "l1" in gbm.evals_result_["training"]
     assert "gamma" in gbm.evals_result_["training"]
 
     # no metric
-    with _warns_eval_set_deprecated():
-        gbm = lgb.LGBMRegressor(objective=custom_dummy_obj, metric="None", **params).fit(**params_fit)
+    gbm = lgb.LGBMRegressor(objective=custom_dummy_obj, metric="None", **params).fit(**params_fit)
     assert gbm.evals_result_ == {}
 
     # default regression metric with non-default metric in eval_metric for custom objective
-    with _warns_eval_set_deprecated():
-        gbm = lgb.LGBMRegressor(objective=custom_dummy_obj, **params).fit(eval_metric="mape", **params_fit)
+    gbm = lgb.LGBMRegressor(objective=custom_dummy_obj, **params).fit(eval_metric="mape", **params_fit)
     assert len(gbm.evals_result_["training"]) == 2
     assert "l2" in gbm.evals_result_["training"]
     assert "mape" in gbm.evals_result_["training"]
 
     # non-default regression metric with metric in eval_metric for custom objective
-    with _warns_eval_set_deprecated():
-        gbm = lgb.LGBMRegressor(objective=custom_dummy_obj, metric="mape", **params).fit(
-            eval_metric="gamma", **params_fit
-        )
+    gbm = lgb.LGBMRegressor(objective=custom_dummy_obj, metric="mape", **params).fit(eval_metric="gamma", **params_fit)
     assert len(gbm.evals_result_["training"]) == 2
     assert "mape" in gbm.evals_result_["training"]
     assert "gamma" in gbm.evals_result_["training"]
 
     # multiple regression metrics with metric in eval_metric for custom objective
-    with _warns_eval_set_deprecated():
-        gbm = lgb.LGBMRegressor(objective=custom_dummy_obj, metric=["l1", "gamma"], **params).fit(
-            eval_metric="l2", **params_fit
-        )
+    gbm = lgb.LGBMRegressor(objective=custom_dummy_obj, metric=["l1", "gamma"], **params).fit(
+        eval_metric="l2", **params_fit
+    )
     assert len(gbm.evals_result_["training"]) == 3
     assert "l1" in gbm.evals_result_["training"]
     assert "gamma" in gbm.evals_result_["training"]
     assert "l2" in gbm.evals_result_["training"]
 
     # multiple regression metrics with multiple metrics in eval_metric for custom objective
-    with _warns_eval_set_deprecated():
-        gbm = lgb.LGBMRegressor(objective=custom_dummy_obj, metric=["l1", "gamma"], **params).fit(
-            eval_metric=["l2", "mape"], **params_fit
-        )
+    gbm = lgb.LGBMRegressor(objective=custom_dummy_obj, metric=["l1", "gamma"], **params).fit(
+        eval_metric=["l2", "mape"], **params_fit
+    )
     assert len(gbm.evals_result_["training"]) == 4
     assert "l1" in gbm.evals_result_["training"]
     assert "gamma" in gbm.evals_result_["training"]
@@ -1305,106 +1266,93 @@ def test_metrics():
 
     # no custom objective, custom metric
     # default metric with custom metric
-    with _warns_eval_set_deprecated():
-        gbm = lgb.LGBMRegressor(**params).fit(eval_metric=constant_metric, **params_fit)
+    gbm = lgb.LGBMRegressor(**params).fit(eval_metric=constant_metric, **params_fit)
     assert len(gbm.evals_result_["training"]) == 2
     assert "l2" in gbm.evals_result_["training"]
     assert "error" in gbm.evals_result_["training"]
 
     # non-default metric with custom metric
-    with _warns_eval_set_deprecated():
-        gbm = lgb.LGBMRegressor(metric="mape", **params).fit(eval_metric=constant_metric, **params_fit)
+    gbm = lgb.LGBMRegressor(metric="mape", **params).fit(eval_metric=constant_metric, **params_fit)
     assert len(gbm.evals_result_["training"]) == 2
     assert "mape" in gbm.evals_result_["training"]
     assert "error" in gbm.evals_result_["training"]
 
     # multiple metrics with custom metric
-    with _warns_eval_set_deprecated():
-        gbm = lgb.LGBMRegressor(metric=["l1", "gamma"], **params).fit(eval_metric=constant_metric, **params_fit)
+    gbm = lgb.LGBMRegressor(metric=["l1", "gamma"], **params).fit(eval_metric=constant_metric, **params_fit)
     assert len(gbm.evals_result_["training"]) == 3
     assert "l1" in gbm.evals_result_["training"]
     assert "gamma" in gbm.evals_result_["training"]
     assert "error" in gbm.evals_result_["training"]
 
     # custom metric (disable default metric)
-    with _warns_eval_set_deprecated():
-        gbm = lgb.LGBMRegressor(metric="None", **params).fit(eval_metric=constant_metric, **params_fit)
+    gbm = lgb.LGBMRegressor(metric="None", **params).fit(eval_metric=constant_metric, **params_fit)
     assert len(gbm.evals_result_["training"]) == 1
     assert "error" in gbm.evals_result_["training"]
 
     # default metric for non-default objective with custom metric
-    with _warns_eval_set_deprecated():
-        gbm = lgb.LGBMRegressor(objective="regression_l1", **params).fit(eval_metric=constant_metric, **params_fit)
+    gbm = lgb.LGBMRegressor(objective="regression_l1", **params).fit(eval_metric=constant_metric, **params_fit)
     assert len(gbm.evals_result_["training"]) == 2
     assert "l1" in gbm.evals_result_["training"]
     assert "error" in gbm.evals_result_["training"]
 
     # non-default metric for non-default objective with custom metric
-    with _warns_eval_set_deprecated():
-        gbm = lgb.LGBMRegressor(objective="regression_l1", metric="mape", **params).fit(
-            eval_metric=constant_metric, **params_fit
-        )
+    gbm = lgb.LGBMRegressor(objective="regression_l1", metric="mape", **params).fit(
+        eval_metric=constant_metric, **params_fit
+    )
     assert len(gbm.evals_result_["training"]) == 2
     assert "mape" in gbm.evals_result_["training"]
     assert "error" in gbm.evals_result_["training"]
 
     # multiple metrics for non-default objective with custom metric
-    with _warns_eval_set_deprecated():
-        gbm = lgb.LGBMRegressor(objective="regression_l1", metric=["l1", "gamma"], **params).fit(
-            eval_metric=constant_metric, **params_fit
-        )
+    gbm = lgb.LGBMRegressor(objective="regression_l1", metric=["l1", "gamma"], **params).fit(
+        eval_metric=constant_metric, **params_fit
+    )
     assert len(gbm.evals_result_["training"]) == 3
     assert "l1" in gbm.evals_result_["training"]
     assert "gamma" in gbm.evals_result_["training"]
     assert "error" in gbm.evals_result_["training"]
 
     # custom metric (disable default metric for non-default objective)
-    with _warns_eval_set_deprecated():
-        gbm = lgb.LGBMRegressor(objective="regression_l1", metric="None", **params).fit(
-            eval_metric=constant_metric, **params_fit
-        )
+    gbm = lgb.LGBMRegressor(objective="regression_l1", metric="None", **params).fit(
+        eval_metric=constant_metric, **params_fit
+    )
     assert len(gbm.evals_result_["training"]) == 1
     assert "error" in gbm.evals_result_["training"]
 
     # custom objective, custom metric
     # custom metric for custom objective
-    with _warns_eval_set_deprecated():
-        gbm = lgb.LGBMRegressor(objective=custom_dummy_obj, **params).fit(eval_metric=constant_metric, **params_fit)
+    gbm = lgb.LGBMRegressor(objective=custom_dummy_obj, **params).fit(eval_metric=constant_metric, **params_fit)
     assert len(gbm.evals_result_["training"]) == 2
     assert "error" in gbm.evals_result_["training"]
 
     # non-default regression metric with custom metric for custom objective
-    with _warns_eval_set_deprecated():
-        gbm = lgb.LGBMRegressor(objective=custom_dummy_obj, metric="mape", **params).fit(
-            eval_metric=constant_metric, **params_fit
-        )
+    gbm = lgb.LGBMRegressor(objective=custom_dummy_obj, metric="mape", **params).fit(
+        eval_metric=constant_metric, **params_fit
+    )
     assert len(gbm.evals_result_["training"]) == 2
     assert "mape" in gbm.evals_result_["training"]
     assert "error" in gbm.evals_result_["training"]
 
     # multiple regression metrics with custom metric for custom objective
-    with _warns_eval_set_deprecated():
-        gbm = lgb.LGBMRegressor(objective=custom_dummy_obj, metric=["l2", "mape"], **params).fit(
-            eval_metric=constant_metric, **params_fit
-        )
+    gbm = lgb.LGBMRegressor(objective=custom_dummy_obj, metric=["l2", "mape"], **params).fit(
+        eval_metric=constant_metric, **params_fit
+    )
     assert len(gbm.evals_result_["training"]) == 3
     assert "l2" in gbm.evals_result_["training"]
     assert "mape" in gbm.evals_result_["training"]
     assert "error" in gbm.evals_result_["training"]
 
     X, y = load_digits(n_class=3, return_X_y=True)
-    params_fit = {"X": X, "y": y, "eval_set": (X, y)}
+    params_fit = {"X": X, "y": y, "eval_X": X, "eval_y": y, "eval_names": ["training"]}
 
     # default metric and invalid binary metric is replaced with multiclass alternative
-    with _warns_eval_set_deprecated():
-        gbm = lgb.LGBMClassifier(**params).fit(eval_metric="binary_error", **params_fit)
+    gbm = lgb.LGBMClassifier(**params).fit(eval_metric="binary_error", **params_fit)
     assert len(gbm.evals_result_["training"]) == 2
     assert "multi_logloss" in gbm.evals_result_["training"]
     assert "multi_error" in gbm.evals_result_["training"]
 
     # invalid binary metric is replaced with multiclass alternative
-    with _warns_eval_set_deprecated():
-        gbm = lgb.LGBMClassifier(**params).fit(eval_metric="binary_error", **params_fit)
+    gbm = lgb.LGBMClassifier(**params).fit(eval_metric="binary_error", **params_fit)
     assert gbm.objective_ == "multiclass"
     assert len(gbm.evals_result_["training"]) == 2
     assert "multi_logloss" in gbm.evals_result_["training"]
@@ -1412,40 +1360,35 @@ def test_metrics():
 
     # default metric for non-default multiclass objective
     # and invalid binary metric is replaced with multiclass alternative
-    with _warns_eval_set_deprecated():
-        gbm = lgb.LGBMClassifier(objective="ovr", **params).fit(eval_metric="binary_error", **params_fit)
+    gbm = lgb.LGBMClassifier(objective="ovr", **params).fit(eval_metric="binary_error", **params_fit)
     assert gbm.objective_ == "ovr"
     assert len(gbm.evals_result_["training"]) == 2
     assert "multi_logloss" in gbm.evals_result_["training"]
     assert "multi_error" in gbm.evals_result_["training"]
 
     X, y = load_digits(n_class=2, return_X_y=True)
-    params_fit = {"X": X, "y": y, "eval_set": (X, y)}
+    params_fit = {"X": X, "y": y, "eval_X": X, "eval_y": y, "eval_names": ["training"]}
 
     # default metric and invalid multiclass metric is replaced with binary alternative
-    with _warns_eval_set_deprecated():
-        gbm = lgb.LGBMClassifier(**params).fit(eval_metric="multi_error", **params_fit)
+    gbm = lgb.LGBMClassifier(**params).fit(eval_metric="multi_error", **params_fit)
     assert len(gbm.evals_result_["training"]) == 2
     assert "binary_logloss" in gbm.evals_result_["training"]
     assert "binary_error" in gbm.evals_result_["training"]
 
     # invalid multiclass metric is replaced with binary alternative for custom objective
-    with _warns_eval_set_deprecated():
-        gbm = lgb.LGBMClassifier(objective=custom_dummy_obj, **params).fit(eval_metric="multi_logloss", **params_fit)
+    gbm = lgb.LGBMClassifier(objective=custom_dummy_obj, **params).fit(eval_metric="multi_logloss", **params_fit)
     assert len(gbm.evals_result_["training"]) == 1
     assert "binary_logloss" in gbm.evals_result_["training"]
 
     # the evaluation metric changes to multiclass metric even num classes is 2 for multiclass objective
-    with _warns_eval_set_deprecated():
-        gbm = lgb.LGBMClassifier(objective="multiclass", num_classes=2, **params).fit(
-            eval_metric="binary_logloss", **params_fit
-        )
+    gbm = lgb.LGBMClassifier(objective="multiclass", num_classes=2, **params).fit(
+        eval_metric="binary_logloss", **params_fit
+    )
     assert len(gbm._evals_result["training"]) == 1
     assert "multi_logloss" in gbm.evals_result_["training"]
 
     # the evaluation metric changes to multiclass metric even num classes is 2 for ovr objective
-    with _warns_eval_set_deprecated():
-        gbm = lgb.LGBMClassifier(objective="ovr", num_classes=2, **params).fit(eval_metric="binary_error", **params_fit)
+    gbm = lgb.LGBMClassifier(objective="ovr", num_classes=2, **params).fit(eval_metric="binary_error", **params_fit)
     assert gbm.objective_ == "ovr"
     assert len(gbm.evals_result_["training"]) == 2
     assert "multi_logloss" in gbm.evals_result_["training"]
@@ -1456,19 +1399,17 @@ def test_multiple_eval_metrics():
     X, y = load_breast_cancer(return_X_y=True)
 
     params = {"n_estimators": 2, "verbose": -1, "objective": "binary", "metric": "binary_logloss"}
-    params_fit = {"X": X, "y": y, "eval_set": (X, y)}
+    params_fit = {"X": X, "y": y, "eval_X": X, "eval_y": y, "eval_names": ["training"]}
 
     # Verify that can receive a list of metrics, only callable
-    with _warns_eval_set_deprecated():
-        gbm = lgb.LGBMClassifier(**params).fit(eval_metric=[constant_metric, decreasing_metric], **params_fit)
+    gbm = lgb.LGBMClassifier(**params).fit(eval_metric=[constant_metric, decreasing_metric], **params_fit)
     assert len(gbm.evals_result_["training"]) == 3
     assert "error" in gbm.evals_result_["training"]
     assert "decreasing_metric" in gbm.evals_result_["training"]
     assert "binary_logloss" in gbm.evals_result_["training"]
 
     # Verify that can receive a list of custom and built-in metrics
-    with _warns_eval_set_deprecated():
-        gbm = lgb.LGBMClassifier(**params).fit(eval_metric=[constant_metric, decreasing_metric, "fair"], **params_fit)
+    gbm = lgb.LGBMClassifier(**params).fit(eval_metric=[constant_metric, decreasing_metric, "fair"], **params_fit)
     assert len(gbm.evals_result_["training"]) == 4
     assert "error" in gbm.evals_result_["training"]
     assert "decreasing_metric" in gbm.evals_result_["training"]
@@ -1476,20 +1417,17 @@ def test_multiple_eval_metrics():
     assert "fair" in gbm.evals_result_["training"]
 
     # Verify that works as expected when eval_metric is empty
-    with _warns_eval_set_deprecated():
-        gbm = lgb.LGBMClassifier(**params).fit(eval_metric=[], **params_fit)
+    gbm = lgb.LGBMClassifier(**params).fit(eval_metric=[], **params_fit)
     assert len(gbm.evals_result_["training"]) == 1
     assert "binary_logloss" in gbm.evals_result_["training"]
 
     # Verify that can receive a list of metrics, only built-in
-    with _warns_eval_set_deprecated():
-        gbm = lgb.LGBMClassifier(**params).fit(eval_metric=["fair", "error"], **params_fit)
+    gbm = lgb.LGBMClassifier(**params).fit(eval_metric=["fair", "error"], **params_fit)
     assert len(gbm.evals_result_["training"]) == 3
     assert "binary_logloss" in gbm.evals_result_["training"]
 
     # Verify that eval_metric is robust to receiving a list with None
-    with _warns_eval_set_deprecated():
-        gbm = lgb.LGBMClassifier(**params).fit(eval_metric=["fair", "error", None], **params_fit)
+    gbm = lgb.LGBMClassifier(**params).fit(eval_metric=["fair", "error", None], **params_fit)
     assert len(gbm.evals_result_["training"]) == 3
     assert "binary_logloss" in gbm.evals_result_["training"]
 
@@ -1501,9 +1439,15 @@ def test_nan_handle(rng):
     y = rng.standard_normal(size=(nrows,)) + np.full(nrows, 1e30)
     weight = np.zeros(nrows)
     params = {"n_estimators": 20, "verbose": -1}
-    params_fit = {"X": X, "y": y, "sample_weight": weight, "eval_set": (X, y), "callbacks": [lgb.early_stopping(5)]}
-    with _warns_eval_set_deprecated():
-        gbm = lgb.LGBMRegressor(**params).fit(**params_fit)
+    params_fit = {
+        "X": X,
+        "y": y,
+        "sample_weight": weight,
+        "eval_X": X,
+        "eval_y": y,
+        "callbacks": [lgb.early_stopping(5)],
+    }
+    gbm = lgb.LGBMRegressor(**params).fit(**params_fit)
     np.testing.assert_allclose(gbm.evals_result_["training"]["l2"], np.nan)
 
 
@@ -1511,8 +1455,7 @@ def test_nan_handle(rng):
 def test_first_metric_only():
     def fit_and_check(eval_set_names, metric_names, assumed_iteration, first_metric_only):
         params["first_metric_only"] = first_metric_only
-        with _warns_eval_set_deprecated():
-            gbm = lgb.LGBMRegressor(**params).fit(**params_fit)
+        gbm = lgb.LGBMRegressor(**params).fit(**params_fit)
         assert len(gbm.evals_result_) == len(eval_set_names)
         for eval_set_name in eval_set_names:
             assert eval_set_name in gbm.evals_result_
@@ -1561,7 +1504,8 @@ def test_first_metric_only():
         decreasing_metric(preds, train_data),
         constant_metric(preds, train_data),
     ]
-    params_fit["eval_set"] = (X_test1, y_test1)
+    params_fit["eval_X"] = X_test1
+    params_fit["eval_y"] = y_test1
     fit_and_check(["valid_0"], ["decreasing_metric", "error"], 1, False)
     fit_and_check(["valid_0"], ["decreasing_metric", "error"], 30, True)
     params_fit["eval_metric"] = lambda preds, train_data: [
@@ -1570,7 +1514,7 @@ def test_first_metric_only():
     ]
     fit_and_check(["valid_0"], ["decreasing_metric", "error"], 1, True)
 
-    # single eval_set
+    # single evaluation set
     params.pop("metric")
     params_fit.pop("eval_metric")
     fit_and_check(["valid_0"], ["l2"], iter_valid1_l2, False)
@@ -1596,14 +1540,16 @@ def test_first_metric_only():
     fit_and_check(["valid_0"], ["l2"], iter_valid1_l2, False)
     fit_and_check(["valid_0"], ["l2"], iter_valid1_l2, True)
 
-    # two eval_set
-    params_fit["eval_set"] = [(X_test1, y_test1), (X_test2, y_test2)]
+    # two evaluation sets
+    params_fit["eval_X"] = (X_test1, X_test2)
+    params_fit["eval_y"] = (y_test1, y_test2)
     params_fit["eval_metric"] = ["l1", "l2"]
     fit_and_check(["valid_0", "valid_1"], ["l1", "l2"], iter_min_l1, True)
     params_fit["eval_metric"] = ["l2", "l1"]
     fit_and_check(["valid_0", "valid_1"], ["l1", "l2"], iter_min_l2, True)
 
-    params_fit["eval_set"] = [(X_test2, y_test2), (X_test1, y_test1)]
+    params_fit["eval_X"] = (X_test2, X_test1)
+    params_fit["eval_y"] = (y_test2, y_test1)
     params_fit["eval_metric"] = ["l1", "l2"]
     fit_and_check(["valid_0", "valid_1"], ["l1", "l2"], iter_min, False)
     fit_and_check(["valid_0", "valid_1"], ["l1", "l2"], iter_min_l1, True)
@@ -1618,13 +1564,13 @@ def test_class_weight():
     y_train_str = y_train.astype("str")
     y_test_str = y_test.astype("str")
     gbm = lgb.LGBMClassifier(n_estimators=10, class_weight="balanced", verbose=-1)
-    with _warns_eval_set_deprecated():
-        gbm.fit(
-            X_train,
-            y_train,
-            eval_set=[(X_train, y_train), (X_test, y_test), (X_test, y_test), (X_test, y_test), (X_test, y_test)],
-            eval_class_weight=["balanced", None, "balanced", {1: 10, 4: 20}, {5: 30, 2: 40}],
-        )
+    gbm.fit(
+        X_train,
+        y_train,
+        eval_X=(X_train, X_test, X_test, X_test, X_test),
+        eval_y=(y_train, y_test, y_test, y_test, y_test),
+        eval_class_weight=["balanced", None, "balanced", {1: 10, 4: 20}, {5: 30, 2: 40}],
+    )
     for eval_set1, eval_set2 in itertools.combinations(gbm.evals_result_.keys(), 2):
         for metric in gbm.evals_result_[eval_set1]:
             np.testing.assert_raises(
@@ -1634,19 +1580,13 @@ def test_class_weight():
                 gbm.evals_result_[eval_set2][metric],
             )
     gbm_str = lgb.LGBMClassifier(n_estimators=10, class_weight="balanced", verbose=-1)
-    with _warns_eval_set_deprecated():
-        gbm_str.fit(
-            X_train,
-            y_train_str,
-            eval_set=[
-                (X_train, y_train_str),
-                (X_test, y_test_str),
-                (X_test, y_test_str),
-                (X_test, y_test_str),
-                (X_test, y_test_str),
-            ],
-            eval_class_weight=["balanced", None, "balanced", {"1": 10, "4": 20}, {"5": 30, "2": 40}],
-        )
+    gbm_str.fit(
+        X_train,
+        y_train_str,
+        eval_X=(X_train, X_test, X_test, X_test, X_test),
+        eval_y=(y_train_str, y_test_str, y_test_str, y_test_str, y_test_str),
+        eval_class_weight=["balanced", None, "balanced", {"1": 10, "4": 20}, {"5": 30, "2": 40}],
+    )
     for eval_set1, eval_set2 in itertools.combinations(gbm_str.evals_result_.keys(), 2):
         for metric in gbm_str.evals_result_[eval_set1]:
             np.testing.assert_raises(
@@ -1663,10 +1603,8 @@ def test_class_weight():
 def test_continue_training_with_model():
     X, y = load_digits(n_class=3, return_X_y=True)
     X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.1, random_state=42)
-    with _warns_eval_set_deprecated():
-        init_gbm = lgb.LGBMClassifier(n_estimators=5).fit(X_train, y_train, eval_set=(X_test, y_test))
-    with _warns_eval_set_deprecated():
-        gbm = lgb.LGBMClassifier(n_estimators=5).fit(X_train, y_train, eval_set=(X_test, y_test), init_model=init_gbm)
+    init_gbm = lgb.LGBMClassifier(n_estimators=5).fit(X_train, y_train, eval_X=X_test, eval_y=y_test)
+    gbm = lgb.LGBMClassifier(n_estimators=5).fit(X_train, y_train, eval_X=X_test, eval_y=y_test, init_model=init_gbm)
     assert len(init_gbm.evals_result_["valid_0"]["multi_logloss"]) == len(gbm.evals_result_["valid_0"]["multi_logloss"])
     assert len(init_gbm.evals_result_["valid_0"]["multi_logloss"]) == 5
     assert gbm.evals_result_["valid_0"]["multi_logloss"][-1] < init_gbm.evals_result_["valid_0"]["multi_logloss"][-1]
@@ -2203,16 +2141,16 @@ def test_multiclass_custom_eval(use_weight):
         weight_valid = None
     params = {"objective": "multiclass", "num_class": 3, "num_leaves": 7}
     model = lgb.LGBMClassifier(**params)
-    with _warns_eval_set_deprecated():
-        model.fit(
-            X_train,
-            y_train,
-            sample_weight=weight_train,
-            eval_set=[(X_train, y_train), (X_valid, y_valid)],
-            eval_names=["train", "valid"],
-            eval_sample_weight=[weight_train, weight_valid],
-            eval_metric=custom_eval,
-        )
+    model.fit(
+        X_train,
+        y_train,
+        sample_weight=weight_train,
+        eval_X=(X_train, X_valid),
+        eval_y=(y_train, y_valid),
+        eval_names=["train", "valid"],
+        eval_sample_weight=[weight_train, weight_valid],
+        eval_metric=custom_eval,
+    )
     eval_result = model.evals_result_
     train_ds = (X_train, y_train, weight_train)
     valid_ds = (X_valid, y_valid, weight_valid)
@@ -2405,15 +2343,15 @@ def _run_minimal_test(*, X_type, y_type, g_type, task, rng):
         "y": y,
         "sample_weight": weights,
         "init_score": init_score,
-        "eval_set": [(X_valid, y)],
+        "eval_X": X_valid,
+        "eval_y": y,
         "eval_sample_weight": [weights],
         "eval_init_score": [init_score],
     }
     if task == "ranking":
         params_fit["group"] = g
         params_fit["eval_group"] = [g]
-    with _warns_eval_set_deprecated():
-        model.fit(**params_fit)
+    model.fit(**params_fit)
 
     # --- prediction accuracy --#
     preds = model.predict(X)
@@ -2511,8 +2449,9 @@ def test_eval_set_deprecation():
     X, y = make_synthetic_regression(n_samples=10)
     X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.5, random_state=42)
     gbm = lgb.LGBMRegressor()
-    msg = "The argument 'eval_set' is deprecated.*"
-    with pytest.warns(LGBMDeprecationWarning, match=msg):
+    with pytest.warns(
+        LGBMDeprecationWarning, match=r"The argument 'eval_set' is deprecated, use 'eval_X' and 'eval_y' instead\."
+    ):
         gbm.fit(X_train, y_train, eval_set=[(X_test, y_test)])
 
 
@@ -2523,9 +2462,19 @@ def test_eval_set_raises():
     gbm = lgb.LGBMRegressor()
 
     msg = "Specify either 'eval_set' or 'eval_X'.*"
-    with _warns_eval_set_deprecated(), pytest.raises(ValueError, match=msg):
+    with (
+        pytest.warns(
+            LGBMDeprecationWarning, match=r"The argument 'eval_set' is deprecated, use 'eval_X' and 'eval_y' instead\."
+        ),
+        pytest.raises(ValueError, match=msg),
+    ):
         gbm.fit(X_train, y_train, eval_set=[(X_test, y_test)], eval_X=X_test)
-    with _warns_eval_set_deprecated(), pytest.raises(ValueError, match=msg):
+    with (
+        pytest.warns(
+            LGBMDeprecationWarning, match=r"The argument 'eval_set' is deprecated, use 'eval_X' and 'eval_y' instead\."
+        ),
+        pytest.raises(ValueError, match=msg),
+    ):
         gbm.fit(X_train, y_train, eval_set=[(X_test, y_test)], eval_y=y_test)
 
     msg = "You must specify eval_X and eval_y, not just one of them."
@@ -2562,7 +2511,12 @@ def test_ranker_eval_set_raises():
     msg = re.escape("Length of eval_group (1) not equal to length of eval_set (2)")
     with pytest.raises(ValueError, match=msg):
         gbm.fit(X, y, group=g, eval_X=(X_test, X_test), eval_y=(y_test, y_test), eval_group=[g_test])
-    with _warns_eval_set_deprecated(), pytest.raises(ValueError, match=msg):
+    with (
+        pytest.warns(
+            LGBMDeprecationWarning, match=r"The argument 'eval_set' is deprecated, use 'eval_X' and 'eval_y' instead\."
+        ),
+        pytest.raises(ValueError, match=msg),
+    ):
         gbm.fit(X, y, group=g, eval_set=[(X_test, y_test), (X_test, y_test)], eval_group=[g_test])
 
 
@@ -2578,7 +2532,9 @@ def test_eval_X_eval_y_eval_set_equivalence():
     }
     cbs = [lgb.early_stopping(2)]
     gbm1 = lgb.LGBMRegressor(**params)
-    with pytest.warns(LGBMDeprecationWarning, match="The argument 'eval_set' is deprecated.*"):
+    with pytest.warns(
+        LGBMDeprecationWarning, match=r"The argument 'eval_set' is deprecated, use 'eval_X' and 'eval_y' instead\."
+    ):
         gbm1.fit(X_train, y_train, eval_set=[(X_test, y_test)], callbacks=cbs)
     gbm2 = lgb.LGBMRegressor(**params)
     gbm2.fit(X_train, y_train, eval_X=X_test, eval_y=y_test, callbacks=cbs)
@@ -2589,7 +2545,9 @@ def test_eval_X_eval_y_eval_set_equivalence():
     X_test1, X_test2 = X_test[: n // 2], X_test[n // 2 :]
     y_test1, y_test2 = y_test[: n // 2], y_test[n // 2 :]
     gbm1 = lgb.LGBMRegressor(**params)
-    with pytest.warns(LGBMDeprecationWarning, match="The argument 'eval_set' is deprecated.*"):
+    with pytest.warns(
+        LGBMDeprecationWarning, match=r"The argument 'eval_set' is deprecated, use 'eval_X' and 'eval_y' instead\."
+    ):
         gbm1.fit(X_train, y_train, eval_set=[(X_test1, y_test1), (X_test2, y_test2)], callbacks=cbs)
     gbm2 = lgb.LGBMRegressor(**params)
     gbm2.fit(X_train, y_train, eval_X=(X_test1, X_test2), eval_y=(y_test1, y_test2), callbacks=cbs)
