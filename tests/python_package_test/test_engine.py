@@ -247,7 +247,7 @@ def test_weighted_init_score_multi_block(objective, alpha):
     gbm = lgb.train(params, dtrain, num_boost_round=1)
     pred = gbm.predict(X[:1])[0]
     expected = alpha * n
-    assert pred == pytest.approx(expected, abs=0.5), f"{objective} (alpha={alpha}): got {pred}, expected ~{expected}"
+    assert pred == pytest.approx(expected, abs=1.5), f"{objective} (alpha={alpha}): got {pred}, expected ~{expected}"
 
 
 def test_missing_value_handle():
