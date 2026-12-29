@@ -207,31 +207,47 @@ def test_weighted_percentile_inside_label_range(objective):
 
 @pytest.mark.parametrize(
     ("objective", "alpha"),
-    # With 3 blocks of 1024 uniform-weight rows, these quantiles land in blocks 0, 1, and 2.
-    [("regression_l1", 0.5), ("quantile", 0.25), ("quantile", 0.75)],
+    # For L1 (median) and quantile (arbitrary percentile) objectives, in the CUDA build
+    # LightGBM sorts the labels then processes them in blocks of 1024 rows at a time.
+    #
+    # This is a regression test for https://github.com/lightgbm-org/LightGBM/issues/7599,
+    # a bug where results from different blocks were combined incorrectly.
+    #
+    # Choices below try to hit each block, to prevent that from happening again.
+    [
+        # L1 loss is initialized to weighted median (50th percentile, in block 1)
+        ("regression_l1", 0.5),
+        # 0 < alpha < 1/3, falls in block 2
+        ("quantile", 0.2),
+        # 1/3 < alpha < 2/3, falls in block 1
+        ("quantile", 0.4),
+        # 2/3 < alpha < 1, falls in block 0
+        ("quantile", 0.8),
+    ],
 )
 def test_weighted_init_score_multi_block(objective, alpha):
-    # Regression test for https://github.com/lightgbm-org/LightGBM/issues/7599
     # 3 * GLOBAL_PREFIX_SUM_BLOCK_SIZE (1024) forces cross-block offset reduction
-    # in GlobalInclusiveArgPrefixSum / ShufflePrefixSumExclusive.
     n = 3072
+
     # Constant feature prevents splits so prediction isolates BoostFromScore.
     X = np.zeros((n, 1), dtype=np.float32)
     y = np.arange(n, dtype=np.float32)
-    w = np.ones(n, dtype=np.float32)
+
+    # Here we want constant weights to make the math easy, but
+    # LightGBM treats a weight vector of all 1s as "no weights" and skips weighted codepaths.
+    w = np.full(n, 2.0, dtype=np.float32)
     params = {
-        "objective": objective,
         "num_leaves": 2,
+        "objective": objective,
         "verbose": -1,
     }
     if objective == "quantile":
         params["alpha"] = alpha
-    train = lgb.Dataset(X, label=y, weight=w)
-    gbm = lgb.train(params, train, num_boost_round=1)
+    dtrain = lgb.Dataset(X, label=y, weight=w)
+    gbm = lgb.train(params, dtrain, num_boost_round=1)
     pred = gbm.predict(X[:1])[0]
-    expected = alpha * (n - 1)
-    # Pre-fix CUDA produced ~2047.5 for alpha=0.5 (off by +512).
-    assert abs(pred - expected) < 2.0, f"{objective} (alpha={alpha}): got {pred}, expected ~{expected}"
+    expected = alpha * n
+    assert pred == pytest.approx(expected, abs=0.5), f"{objective} (alpha={alpha}): got {pred}, expected ~{expected}"
 
 
 def test_missing_value_handle():
