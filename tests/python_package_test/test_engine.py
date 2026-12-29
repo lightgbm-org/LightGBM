@@ -1339,6 +1339,7 @@ def test_continue_train_multiclass():
     assert evals_result["valid_0"]["multi_logloss"][-1] == pytest.approx(ret)
 
 
+@pytest.mark.filterwarnings("ignore:The groups parameter is ignored by TimeSeriesSplit:UserWarning")
 def test_cv():
     X_train, y_train = make_synthetic_regression()
     params = {"verbose": -1}
@@ -2331,7 +2332,8 @@ def test_sliced_data(rng):
     origin_pred = train_and_get_predictions(features, labels)
     stacked_labels = np.column_stack((labels, np.ones(num_samples, dtype=np.float32)))
     sliced_labels = stacked_labels[:, 0]
-    sliced_pred = train_and_get_predictions(features, sliced_labels)
+    with pytest.warns(UserWarning, match=r"Usage of np.ndarray subset \(sliced data\) is not recommended"):
+        sliced_pred = train_and_get_predictions(features, sliced_labels)
     np.testing.assert_allclose(origin_pred, sliced_pred)
     # append some columns
     stacked_features = np.column_stack((np.ones(num_samples, dtype=np.float32), features))
@@ -2346,13 +2348,15 @@ def test_sliced_data(rng):
     # test sliced 2d matrix
     sliced_features = stacked_features[2:102, 2:7]
     assert np.all(sliced_features == features)
-    sliced_pred = train_and_get_predictions(sliced_features, sliced_labels)
+    with pytest.warns(UserWarning, match=r"Usage of np.ndarray subset \(sliced data\) is not recommended"):
+        sliced_pred = train_and_get_predictions(sliced_features, sliced_labels)
     np.testing.assert_allclose(origin_pred, sliced_pred)
     # test sliced CSR
     stacked_csr = csr_matrix(stacked_features)
     sliced_csr = stacked_csr[2:102, 2:7]
     assert np.all(sliced_csr == features)
-    sliced_pred = train_and_get_predictions(sliced_csr, sliced_labels)
+    with pytest.warns(UserWarning, match=r"Usage of np.ndarray subset \(sliced data\) is not recommended"):
+        sliced_pred = train_and_get_predictions(sliced_csr, sliced_labels)
     np.testing.assert_allclose(origin_pred, sliced_pred)
 
 
@@ -2375,9 +2379,11 @@ def test_init_with_subset(tmp_path, rng):
     lgb_train_from_file = lgb.Dataset(lgb_train_data, free_raw_data=False)
     subset_data_3 = lgb_train_from_file.subset(subset_index_1)
     subset_data_4 = lgb_train_from_file.subset(subset_index_2)
-    init_gbm_2 = lgb.train(params=params, train_set=subset_data_3, num_boost_round=10, keep_training_booster=True)
-    with np.testing.assert_raises_regex(lgb.basic.LightGBMError, "Unknown format of training data"):
-        lgb.train(params=params, train_set=subset_data_4, num_boost_round=10, init_model=init_gbm_2)
+    with pytest.warns(UserWarning, match=r"Cannot subset str type of raw data\.\nReturning original raw data"):
+        init_gbm_2 = lgb.train(params=params, train_set=subset_data_3, num_boost_round=10, keep_training_booster=True)
+    with pytest.warns(UserWarning, match=r"Cannot subset str type of raw data\.\nReturning original raw data"):
+        with np.testing.assert_raises_regex(lgb.basic.LightGBMError, "Unknown format of training data"):
+            lgb.train(params=params, train_set=subset_data_4, num_boost_round=10, init_model=init_gbm_2)
     assert lgb_train_from_file.get_data() == lgb_train_data
     assert subset_data_3.get_data() == lgb_train_data
     assert subset_data_4.get_data() == lgb_train_data
@@ -3796,14 +3802,23 @@ def test_dataset_update_params(rng):
     y = rng.uniform(size=(100,))
 
     # decreasing without freeing raw data is allowed
-    lgb_data = lgb.Dataset(X, y, params=default_params, free_raw_data=False).construct()
+    with pytest.warns(
+        UserWarning, match=r"categorical_feature keyword has been found in `params` and will be ignored\."
+    ):
+        lgb_data = lgb.Dataset(X, y, params=default_params, free_raw_data=False).construct()
     default_params["min_data_in_leaf"] -= 1
-    lgb.train(default_params, lgb_data, num_boost_round=3)
+    with pytest.warns(
+        UserWarning, match=r"categorical_feature keyword has been found in `params` and will be ignored\."
+    ):
+        lgb.train(default_params, lgb_data, num_boost_round=3)
 
     # decreasing before lazy init is allowed
     lgb_data = lgb.Dataset(X, y, params=default_params)
     default_params["min_data_in_leaf"] -= 1
-    lgb.train(default_params, lgb_data, num_boost_round=3)
+    with pytest.warns(
+        UserWarning, match=r"categorical_feature keyword has been found in `params` and will be ignored\."
+    ):
+        lgb.train(default_params, lgb_data, num_boost_round=3)
 
     # increasing is allowed
     default_params["min_data_in_leaf"] += 2
@@ -3811,14 +3826,20 @@ def test_dataset_update_params(rng):
 
     # decreasing with disabled filter is allowed
     default_params["feature_pre_filter"] = False
-    lgb_data = lgb.Dataset(X, y, params=default_params).construct()
+    with pytest.warns(
+        UserWarning, match=r"categorical_feature keyword has been found in `params` and will be ignored\."
+    ):
+        lgb_data = lgb.Dataset(X, y, params=default_params).construct()
     default_params["min_data_in_leaf"] -= 4
     lgb.train(default_params, lgb_data, num_boost_round=3)
 
     # decreasing with enabled filter is disallowed;
     # also changes of other params are disallowed
     default_params["feature_pre_filter"] = True
-    lgb_data = lgb.Dataset(X, y, params=default_params).construct()
+    with pytest.warns(
+        UserWarning, match=r"categorical_feature keyword has been found in `params` and will be ignored\."
+    ):
+        lgb_data = lgb.Dataset(X, y, params=default_params).construct()
     for key, value in unchangeable_params.items():
         new_params = default_params.copy()
         new_params[key] = value
@@ -3842,7 +3863,8 @@ def test_dataset_params_with_reference(rng):
     X_val = rng.uniform(size=(100, 2))
     y_val = rng.uniform(size=(100,))
     lgb_train = lgb.Dataset(X, y, params=default_params, free_raw_data=False).construct()
-    lgb_val = lgb.Dataset(X_val, y_val, reference=lgb_train, free_raw_data=False).construct()
+    with pytest.warns(UserWarning, match=r"Overriding the parameters from Reference Dataset\."):
+        lgb_val = lgb.Dataset(X_val, y_val, reference=lgb_train, free_raw_data=False).construct()
     assert lgb_train.get_params() == default_params
     assert lgb_val.get_params() == default_params
     lgb.train(default_params, lgb_train, valid_sets=[lgb_val])
