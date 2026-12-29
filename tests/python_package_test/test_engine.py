@@ -1318,6 +1318,49 @@ def test_continue_train_dart():
     assert evals_result["valid_0"]["l1"][-1] == pytest.approx(ret)
 
 
+@pytest.mark.parametrize("task", ["regression", "multiclass"])
+@pytest.mark.parametrize("init_source", ["booster", "file"])
+def test_continue_train_early_stopping(tmp_path, task, init_source):
+    params = {
+        "metric": "None",
+        "min_data_in_leaf": 5,
+        "objective": task,
+        "verbose": -1,
+    }
+    if task == "regression":
+        X, y = make_synthetic_regression(n_samples=1_000)
+    else:
+        X, y = make_classification(n_samples=1_000, n_classes=3, n_informative=3, random_state=42)
+        params["num_class"] = 3
+
+    X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.1, random_state=42)
+    dtrain = lgb.Dataset(X_train, label=y_train, free_raw_data=False)
+    dvalid = lgb.Dataset(X_test, label=y_test, free_raw_data=False)
+
+    init_rounds = 5
+    init_gbm = lgb.train(params, dtrain, num_boost_round=init_rounds)
+    if init_source == "file":
+        model_path = tmp_path / "init.model"
+        init_gbm.save_model(model_path)
+        init_gbm = model_path
+
+    # The constant metric makes the first new CV round the best one.
+    gbm = lgb.train(
+        params,
+        train_set=dtrain,
+        num_boost_round=10,
+        feval=constant_metric,
+        valid_sets=[dvalid],
+        init_model=init_gbm,
+        callbacks=[lgb.early_stopping(stopping_rounds=2, verbose=False)],
+    )
+
+    expected_best_iteration = init_rounds + 1
+    assert gbm.best_iteration == expected_best_iteration
+    assert gbm.current_iteration() == expected_best_iteration
+    np.testing.assert_allclose(gbm.predict(X_test), gbm.predict(X_test, num_iteration=expected_best_iteration))
+
+
 def test_continue_train_multiclass():
     X, y = load_iris(return_X_y=True)
     X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.1, random_state=42)
@@ -1431,15 +1474,19 @@ def test_cv_works_with_init_model(tmp_path):
     # init_model from an in-memory Booster
     cv_res = lgb.cv(train_set=lgb_train, init_model=bst, **cv_kwargs)
     cv_bst_w_in_mem_init_model = cv_res["cvbooster"]
+    assert cv_bst_w_in_mem_init_model.best_iteration == -1
     assert cv_bst_w_in_mem_init_model.current_iteration() == [num_train_rounds + num_cv_rounds] * 3
     for booster in cv_bst_w_in_mem_init_model.boosters:
+        assert booster.best_iteration == -1
         np.testing.assert_allclose(preds_raw, booster.predict(X, raw_score=True, num_iteration=num_train_rounds))
 
     # init_model from a text file
     cv_res = lgb.cv(train_set=lgb_train, init_model=model_path_txt, **cv_kwargs)
     cv_bst_w_file_init_model = cv_res["cvbooster"]
+    assert cv_bst_w_file_init_model.best_iteration == -1
     assert cv_bst_w_file_init_model.current_iteration() == [num_train_rounds + num_cv_rounds] * 3
     for booster in cv_bst_w_file_init_model.boosters:
+        assert booster.best_iteration == -1
         np.testing.assert_allclose(preds_raw, booster.predict(X, raw_score=True, num_iteration=num_train_rounds))
 
     # predictions should be identical
@@ -1447,6 +1494,49 @@ def test_cv_works_with_init_model(tmp_path):
         np.testing.assert_allclose(
             cv_bst_w_in_mem_init_model.boosters[i].predict(X), cv_bst_w_file_init_model.boosters[i].predict(X)
         )
+
+
+@pytest.mark.parametrize("task", ["regression", "multiclass"])
+@pytest.mark.parametrize("init_source", ["booster", "file"])
+def test_cv_init_model_with_early_stopping(tmp_path, task, init_source):
+    params = {"objective": task, "verbose": -1, "min_data_in_leaf": 5}
+    if task == "regression":
+        X, y = make_synthetic_regression()
+    else:
+        X, y = make_classification(n_classes=3, n_informative=3, random_state=42)
+        params["num_class"] = 3
+
+    init_rounds = 5
+    init_model = lgb.train(params, lgb.Dataset(X, y), num_boost_round=init_rounds)
+    if init_source == "file":
+        model_path = tmp_path / "init.model"
+        init_model.save_model(model_path)
+        init_model = model_path
+
+    # The constant metric makes the first new CV round the best one.
+    cv_res = lgb.cv(
+        params,
+        lgb.Dataset(X, y),
+        num_boost_round=10,
+        nfold=3,
+        stratified=task == "multiclass",
+        metrics="None",
+        feval=constant_metric,
+        init_model=init_model,
+        callbacks=[lgb.early_stopping(stopping_rounds=2, verbose=False)],
+        return_cvbooster=True,
+    )
+
+    cvbooster = cv_res["cvbooster"]
+    expected_best_iteration = init_rounds + 1
+    assert cvbooster.best_iteration == expected_best_iteration
+    assert len(cv_res["valid error-mean"]) == len(cv_res["valid error-stdv"]) == 1
+    for booster in cvbooster.boosters:
+        assert booster.best_iteration == expected_best_iteration
+        np.testing.assert_allclose(booster.predict(X), booster.predict(X, num_iteration=expected_best_iteration))
+
+    loaded_cvbooster = lgb.CVBooster().model_from_string(cvbooster.model_to_string())
+    assert loaded_cvbooster.current_iteration() == [expected_best_iteration] * 3
 
 
 def test_cvbooster():
