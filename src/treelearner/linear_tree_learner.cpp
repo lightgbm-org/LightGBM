@@ -21,6 +21,10 @@ void LinearTreeLearner<TREE_LEARNER_TYPE>::Init(const Dataset* train_data, bool 
 
 template <typename TREE_LEARNER_TYPE>
 void LinearTreeLearner<TREE_LEARNER_TYPE>::InitLinear(const Dataset* train_data, const int max_leaves) {
+  if (!train_data->has_raw() && train_data->num_numeric_features() > 0) {
+    Log::Fatal("Using linear trees requires that linear_tree=True be set before the training Dataset is constructed. "
+               "Add linear_tree=True to Dataset params if you want to use linear trees.");
+  }
   leaf_map_ = std::vector<int>(train_data->num_data(), -1);
   contains_nan_ = std::vector<int8_t>(train_data->num_features(), 0);
   // identify features containing nans
