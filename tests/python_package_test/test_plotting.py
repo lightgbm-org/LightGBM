@@ -14,10 +14,9 @@ def matplotlib():
     mpl = pytest.importorskip("matplotlib")
     # use non-interactive, in-memory renderer
     mpl.use("Agg")
-    plt = pytest.importorskip("matplotlib.pyplot")
     yield mpl
     # close the figures opened by the test, otherwise matplotlib warns once more than 20 are open
-    plt.close("all")
+    mpl.pyplot.close("all")
 
 
 @pytest.fixture(scope="module")
@@ -170,13 +169,10 @@ def test_plot_importance_zero_splits(matplotlib):
     )
     with pytest.raises(ValueError, match="No non-zero feature importances found"):
         lgb.plot_importance(model)
-    # ignore_zero=False should still produce a valid plot
-    # all importances are 0, so the x-range is (0, 0) and matplotlib expands it
-    with pytest.warns(
-        UserWarning, match="Attempting to set identical low and high xlims makes transformation singular"
-    ):
-        ax = lgb.plot_importance(model, ignore_zero=False)
+    # ignore_zero=False should still produce a valid plot, with an x-range that is not empty
+    ax = lgb.plot_importance(model, ignore_zero=False)
     assert isinstance(ax, matplotlib.axes.Axes)
+    assert ax.get_xlim() == (0, 1)
     assert len(ax.patches) == X.shape[1]
 
 
