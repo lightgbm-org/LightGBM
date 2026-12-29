@@ -205,6 +205,51 @@ def test_weighted_percentile_inside_label_range(objective):
         np.testing.assert_allclose(preds, 2.0 + 1.0 / 3.0, rtol=1e-6)
 
 
+@pytest.mark.parametrize(
+    ("objective", "alpha"),
+    # For L1 (median) and quantile (arbitrary percentile) objectives, in the CUDA build
+    # LightGBM sorts the labels then processes them in blocks of 1024 rows at a time.
+    #
+    # This is a regression test for https://github.com/lightgbm-org/LightGBM/issues/7599,
+    # a bug where results from different blocks were combined incorrectly.
+    #
+    # Choices below try to hit each block, to prevent that from happening again.
+    [
+        # L1 loss is initialized to weighted median (50th percentile, in block 1)
+        ("regression_l1", 0.5),
+        # 0 < alpha < 1/3, falls in block 2
+        ("quantile", 0.2),
+        # 1/3 < alpha < 2/3, falls in block 1
+        ("quantile", 0.4),
+        # 2/3 < alpha < 1, falls in block 0
+        ("quantile", 0.8),
+    ],
+)
+def test_weighted_init_score_multi_block(objective, alpha):
+    # 3 * GLOBAL_PREFIX_SUM_BLOCK_SIZE (1024) forces cross-block offset reduction
+    n = 3072
+
+    # Constant feature prevents splits so prediction isolates BoostFromScore.
+    X = np.zeros((n, 1), dtype=np.float32)
+    y = np.arange(n, dtype=np.float32)
+
+    # Here we want constant weights to make the math easy, but
+    # LightGBM treats a weight vector of all 1s as "no weights" and skips weighted codepaths.
+    w = np.full(n, 2.0, dtype=np.float32)
+    params = {
+        "num_leaves": 2,
+        "objective": objective,
+        "verbose": -1,
+    }
+    if objective == "quantile":
+        params["alpha"] = alpha
+    dtrain = lgb.Dataset(X, label=y, weight=w)
+    gbm = lgb.train(params, dtrain, num_boost_round=1)
+    pred = gbm.predict(X[:1])[0]
+    expected = alpha * n
+    assert pred == pytest.approx(expected, abs=1.5), f"{objective} (alpha={alpha}): got {pred}, expected ~{expected}"
+
+
 def test_missing_value_handle():
     X_train = np.zeros((100, 1))
     y_train = np.zeros(100)
