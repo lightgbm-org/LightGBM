@@ -64,7 +64,20 @@ task_to_model_factory = {
 }
 all_tasks = tuple(task_to_model_factory.keys())
 all_x_types = ("list2d", "numpy", "pd_DataFrame", "pa_Table", "pl_DataFrame", "scipy_csc", "scipy_csr")
-all_y_types = ("list1d", "numpy", "pd_Series", "pd_DataFrame", "pa_ChunkedArray", "pl_Series")
+all_y_types = (
+    "list1d",
+    "numpy",
+    "pd_Series",
+    # A single-column DataFrame intentionally exercises 2D labels.
+    pytest.param(
+        "pd_DataFrame",
+        marks=pytest.mark.filterwarnings(
+            "ignore:A column-vector y was passed when a 1d array was expected:sklearn.exceptions.DataConversionWarning"
+        ),
+    ),
+    "pa_ChunkedArray",
+    "pl_Series",
+)
 all_group_types = ("list1d_float", "list1d_int", "numpy", "pd_Series", "pa_ChunkedArray", "pl_Series")
 
 
