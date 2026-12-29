@@ -1974,7 +1974,17 @@ def test_pandas_categorical(rng_fixed_seed, tmp_path):
 def test_predict_converts_sparse_formats_other_than_csr_and_csc(sparse_matrix_class, rng):
     X = rng.uniform(size=(100, 5))
     y = rng.uniform(size=100)
-    bst = lgb.train({"verbose": -1}, lgb.Dataset(X, label=y), num_boost_round=3)
+    bst = lgb.train(
+        params={
+            "min_data_in_bin": 1,
+            "min_data_in_leaf": 1,
+            "objective": "regression",
+            "verbose": -1,
+        },
+        train_set=lgb.Dataset(X, label=y),
+        num_boost_round=3,
+    )
+    assert bst.num_trees() == 3, f"Expected a meaningful model, got one with only {bst.num_trees()} trees"
     expected = bst.predict(csr_matrix(X))
     with pytest.warns(UserWarning, match=r"Converting data to scipy sparse matrix\."):
         preds = bst.predict(sparse_matrix_class(X))
