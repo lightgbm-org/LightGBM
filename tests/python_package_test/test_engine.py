@@ -2059,7 +2059,7 @@ def test_contribs_with_categorical_feature(rng_fixed_seed):
     assert_contribs_sum_to_raw_score(gbm, X)
 
 
-def test_contribs_of_small_tree():
+def train_small_tree():
     # one tree: x0 <= 0.5 ? (x1 <= 0.5 ? 0 : 4) : 10, with 2, 2 and 4 training rows in its leaves
     X = np.array([[0, 0], [0, 0], [0, 1], [0, 1], [1, 0], [1, 0], [1, 1], [1, 1]], dtype=float)
     y = np.array([0, 0, 4, 4, 10, 10, 10, 10], dtype=float)
@@ -2071,7 +2071,11 @@ def test_contribs_of_small_tree():
         "boost_from_average": False,
         "verbose": -1,
     }
-    gbm = lgb.train(params, lgb.Dataset(X, y), num_boost_round=1)
+    return lgb.train(params, lgb.Dataset(X, y), num_boost_round=1)
+
+
+def test_contribs_of_small_tree():
+    gbm = train_small_tree()
     X_test = np.array([[0, 0], [0, 1], [1, 0], [1, 1]], dtype=float)
 
     expected = np.array(
@@ -2086,8 +2090,7 @@ def test_contribs_of_small_tree():
     np.testing.assert_allclose(gbm.predict(X_test, pred_contrib=True), expected, rtol=1e-14, atol=1e-14)
 
 
-@pytest.mark.parametrize("depth", [8, 16, 24, 32, 48, 64, 99])
-def test_contribs_numerically_stable_in_deep_trees(depth, rng_fixed_seed):
+def train_deep_tree(depth, rng):
     # One tree that splits off the sample with the largest label at each level, every time on a new feature.
     # The labels are convex, so the largest label is always the farthest from the mean and has the best split.
     num_features = 100
@@ -2107,8 +2110,13 @@ def test_contribs_numerically_stable_in_deep_trees(depth, rng_fixed_seed):
     gbm = lgb.train(params, lgb.Dataset(X, y), num_boost_round=1)
     assert tree_depth(gbm.dump_model()["tree_info"][0]["tree_structure"]) == depth
     # a row that follows the chain down to the deepest leaf, and rows that leave it early
-    X_test = np.vstack([np.zeros(num_features), (rng_fixed_seed.random((100, num_features)) < 0.5).astype(float)])
+    X_test = np.vstack([np.zeros(num_features), (rng.random((100, num_features)) < 0.5).astype(float)])
+    return gbm, X_test
 
+
+@pytest.mark.parametrize("depth", [8, 16, 24, 32, 48, 64, 99])
+def test_contribs_numerically_stable_in_deep_trees(depth, rng_fixed_seed):
+    gbm, X_test = train_deep_tree(depth, rng_fixed_seed)
     assert_contribs_sum_to_raw_score(gbm, X_test)
 
 
@@ -2275,6 +2283,96 @@ def test_int32_max_sparse_contribs(rng):
     y_pred_csc = gbm.predict(test_features.tocsc(), pred_contrib=True)
     # Note output CSC shape should be same as CSR output shape
     assert y_pred_csc.shape == csr_output_shape
+
+
+def assert_interactions_sum_to_contribs(booster, X):
+    interactions = booster.predict(X, pred_interactions=True)
+    # per class, each row of the matrix sums to the contribution of its feature
+    contribs = booster.predict(X, pred_contrib=True).reshape(interactions.shape[:-1])
+    np.testing.assert_allclose(interactions.sum(axis=-1), contribs, rtol=1e-13, atol=1e-13)
+
+
+def test_interactions():
+    X, y = load_breast_cancer(return_X_y=True)
+    gbm = lgb.train({"objective": "binary", "verbose": -1}, lgb.Dataset(X, y), num_boost_round=20)
+    assert_interactions_sum_to_contribs(gbm, X)
+
+
+def test_interactions_of_small_tree():
+    gbm = train_small_tree()
+    X_test = np.array([[0, 0], [0, 1], [1, 0], [1, 1]], dtype=float)
+
+    # rows and columns: x0, x1, expected value. Half of the interaction of x0 and x1 is in each of its two entries.
+    expected = np.array(
+        [
+            [[-4.0, -0.5, 0.0], [-0.5, -1.0, 0.0], [0.0, 0.0, 6.0]],
+            [[-4.0, 0.5, 0.0], [0.5, 1.0, 0.0], [0.0, 0.0, 6.0]],
+            [[4.0, 0.5, 0.0], [0.5, -1.0, 0.0], [0.0, 0.0, 6.0]],
+            [[4.0, -0.5, 0.0], [-0.5, 1.0, 0.0], [0.0, 0.0, 6.0]],
+        ]
+    )
+    np.testing.assert_allclose(gbm.predict(X_test, pred_interactions=True), expected, rtol=1e-14, atol=1e-14)
+
+
+def test_interactions_match_definition(rng_fixed_seed):
+    # This test calculates the interactions directly from their definition, the Shapley interaction index.
+    #
+    # The training data has every combination of 4 features with 4 values each exactly once. So the raw scores form
+    # a table, where raw_score[a, b, c, d] is the score of the row [a, b, c, d], and the score when a feature is
+    # unknown is the mean over its axis.
+    X = np.array(list(itertools.product(range(4), repeat=4)))
+    y = rng_fixed_seed.normal(size=X.shape[0])
+    params = {"objective": "regression", "min_data_in_leaf": 1, "verbose": -1}
+    gbm = lgb.train(params, lgb.Dataset(X, y), num_boost_round=20)
+    raw_score = gbm.predict(X, raw_score=True).reshape(4, 4, 4, 4)
+    interactions = gbm.predict(X, pred_interactions=True).reshape(4, 4, 4, 4, 5, 5)
+
+    def score(unknown):
+        return raw_score.mean(axis=tuple(unknown), keepdims=True)
+
+    def joint_effect(i, j, unknown):
+        # what i and j add to the score together, beyond what each of them adds alone
+        return score(unknown) - score(unknown + [i]) - score(unknown + [j]) + score(unknown + [i, j])
+
+    for i, j, k, m in itertools.permutations(range(4)):
+        # The interaction is the average joint effect over all orders in which the features can become known,
+        # where i and j become known together. There are 6 such orders:
+        expected = (
+            2 * joint_effect(i, j, unknown=[k, m])  # i and j first, then k and m in either order
+            + joint_effect(i, j, unknown=[m])  # k first, then i and j, then m
+            + joint_effect(i, j, unknown=[k])  # m first, then i and j, then k
+            + 2 * joint_effect(i, j, unknown=[])  # k and m first in either order, then i and j
+        ) / 6
+        # half of the interaction is in entry (i, j) and the other half in entry (j, i)
+        np.testing.assert_allclose(interactions[..., i, j], expected / 2, rtol=1e-13, atol=1e-13)
+
+
+def test_interactions_with_missing_values_and_categorical_feature(rng_fixed_seed):
+    # all combinations of 5 values per feature: x0 has missing values, x1 is categorical
+    X = np.array(list(itertools.product([np.nan, 0, 1, 2, 3], range(5), range(5))))
+    y = rng_fixed_seed.normal(size=X.shape[0])
+    params = {"objective": "regression", "min_data_in_leaf": 1, "min_data_per_group": 1, "verbose": -1}
+    gbm = lgb.train(params, lgb.Dataset(X, y, categorical_feature=[1]), num_boost_round=20)
+    assert np.all(gbm.feature_importance() > 0)
+    assert_interactions_sum_to_contribs(gbm, X)
+
+
+@pytest.mark.parametrize("depth", [8, 16, 24, 32, 48, 64, 99])
+def test_interactions_numerically_stable_in_deep_trees(depth, rng_fixed_seed):
+    gbm, X_test = train_deep_tree(depth, rng_fixed_seed)
+    assert_interactions_sum_to_contribs(gbm, X_test)
+
+
+def test_interactions_multiclass_and_sparse():
+    X, y = load_digits(n_class=3, return_X_y=True)
+    gbm = lgb.train({"objective": "multiclass", "num_class": 3, "verbose": -1}, lgb.Dataset(X, y), num_boost_round=5)
+    X_test = csr_matrix(X[:20])
+    interactions = gbm.predict(X_test.toarray(), pred_interactions=True)
+    assert interactions.shape == (20, 3, 65, 65)
+    assert_interactions_sum_to_contribs(gbm, X_test.toarray())
+    # sparse input gives the same dense array
+    np_assert_array_equal(gbm.predict(X_test, pred_interactions=True), interactions, strict=True)
+    np_assert_array_equal(gbm.predict(X_test.tocsc(), pred_interactions=True), interactions, strict=True)
 
 
 def test_sliced_data(rng):

@@ -1630,6 +1630,22 @@ def test_predict_with_raw_score(task, output, cluster):
 
 
 @pytest.mark.parametrize("output", data_output)
+@pytest.mark.parametrize("task", ["multiclass-classification", "regression"])
+def test_pred_interactions(task, output, cluster):
+    with Client(cluster) as client:
+        _, _, _, _, dX, dy, _, _ = _create_data(objective=task, output=output)
+        model = task_to_dask_factory[task](client=client, n_estimators=5, num_leaves=7, time_out=5, verbose=-1)
+        model.fit(dX, dy)
+
+        interactions = model.predict(dX, pred_interactions=True)
+        expected = model.to_local().predict(dX.compute(), pred_interactions=True)
+        # everything except the number of rows is known before computing
+        assert interactions.shape[1:] == expected.shape[1:]
+        assert interactions.dtype == expected.dtype
+        np_assert_array_equal(interactions.compute(), expected, strict=True)
+
+
+@pytest.mark.parametrize("output", data_output)
 @pytest.mark.parametrize("task", tasks)
 def test_predict_returns_expected_dtypes(task, output, cluster):
     if task == "ranking" and output == "scipy_csr_matrix":
@@ -1709,6 +1725,7 @@ def test_predict_dataframe_modes_together(task, all_empty, cluster):
             {"raw_score": True},
             {"pred_leaf": True},
             {"pred_contrib": True},
+            {"pred_interactions": True},
             {"pred_leaf": True, "start_iteration": 1, "num_iteration": 1},
             {"pred_contrib": True, "start_iteration": 1, "num_iteration": 1},
             {"pred_leaf": True, "start_iteration": 1, "num_iteration": 2},
