@@ -12,7 +12,15 @@ from shutil import copyfile
 import numpy as np
 import psutil
 import pytest
-from scipy.sparse import csr_matrix, isspmatrix_csc, isspmatrix_csr
+from scipy.sparse import (
+    bsr_matrix,
+    coo_matrix,
+    csr_matrix,
+    dok_matrix,
+    isspmatrix_csc,
+    isspmatrix_csr,
+    lil_matrix,
+)
 from sklearn.datasets import load_svmlight_file, make_blobs, make_classification, make_multilabel_classification
 from sklearn.metrics import (
     average_precision_score,
@@ -2079,6 +2087,27 @@ def test_pandas_categorical(rng_fixed_seed, tmp_path):
     assert gbm5.pandas_categorical == cat_values
     assert gbm6.pandas_categorical == cat_values
     assert gbm7.pandas_categorical == cat_values
+
+
+@pytest.mark.parametrize("sparse_matrix_class", [bsr_matrix, coo_matrix, dok_matrix, lil_matrix])
+def test_predict_converts_sparse_formats_other_than_csr_and_csc(sparse_matrix_class, rng):
+    X = rng.uniform(size=(100, 5))
+    y = rng.uniform(size=100)
+    bst = lgb.train(
+        params={
+            "min_data_in_bin": 1,
+            "min_data_in_leaf": 1,
+            "objective": "regression",
+            "verbose": -1,
+        },
+        train_set=lgb.Dataset(X, label=y),
+        num_boost_round=3,
+    )
+    assert bst.num_trees() == 3, f"Expected a meaningful model, got one with only {bst.num_trees()} trees"
+    expected = bst.predict(csr_matrix(X))
+    with pytest.warns(UserWarning, match=r"Converting data to scipy sparse matrix\."):
+        preds = bst.predict(sparse_matrix_class(X))
+    np.testing.assert_allclose(preds, expected)
 
 
 def test_pandas_sparse(rng):
