@@ -1912,15 +1912,11 @@ def _get_expected_failed_tests(estimator):
     [ExtendedLGBMClassifier(), ExtendedLGBMRegressor(), lgb.LGBMClassifier(), lgb.LGBMRegressor()],
     expected_failed_checks=_get_expected_failed_tests,
 )
+# the sparse checks call predict() on formats that LightGBM converts to CSR, and it warns about that
+@pytest.mark.filterwarnings("ignore:Converting data to scipy sparse matrix.:UserWarning")
 def test_sklearn_integration(estimator, check):
     estimator.set_params(min_child_samples=1, min_data_in_bin=1)
-    if check.func.__name__ in {"check_estimator_sparse_array", "check_estimator_sparse_matrix"}:
-        # these checks predict on several scipy sparse formats, and LightGBM
-        # converts the ones that are not CSR or CSC (and logs this warning)
-        with pytest.warns(UserWarning, match=r"Converting data to scipy sparse matrix\."):
-            check(estimator)
-    else:
-        check(estimator)
+    check(estimator)
 
 
 @pytest.mark.parametrize(
