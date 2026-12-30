@@ -1928,7 +1928,7 @@ class Dataset:
             Categorical features.
             If list of int, interpreted as indices.
             If list of str, interpreted as feature names (need to specify ``feature_name`` as well).
-            If 'auto' and data is pandas DataFrame, pandas unordered categorical columns are used.
+            If 'auto' and data is pandas DataFrame, pyarrow Table, or polars DataFrame, unordered categorical columns are used.
             All values in categorical features will be cast to int32 and thus should be less than int32 max value (2147483647).
             Large values could be memory consuming. Consider using consecutive integers starting from zero.
             All negative values in categorical features will be treated as missing values.
@@ -5121,7 +5121,7 @@ class Booster:
 
         feature_name : list of str, or 'auto', optional (default="auto")
             Feature names for ``data``.
-            If 'auto' and data is pandas DataFrame, data columns names are used.
+            If 'auto' and data is pandas DataFrame, pyarrow Table, or polars DataFrame, data columns names are used.
 
             .. versionadded:: 4.0.0
 
@@ -5129,7 +5129,7 @@ class Booster:
             Categorical features for ``data``.
             If list of int, interpreted as indices.
             If list of str, interpreted as feature names (need to specify ``feature_name`` as well).
-            If 'auto' and data is pandas DataFrame, pandas unordered categorical columns are used.
+            If 'auto' and data is pandas DataFrame, pyarrow Table, or polars DataFrame, unordered categorical columns are used.
             All values in categorical features will be cast to int32 and thus should be less than int32 max value (2147483647).
             Large values could be memory consuming. Consider using consecutive integers starting from zero.
             All negative values in categorical features will be treated as missing values.
