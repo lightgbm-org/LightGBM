@@ -478,12 +478,14 @@ Predictor <- R6::R6Class(
         num_class <- integer(1L)
         .Call(LGBM_BoosterGetNumClasses_R, private$handle, num_class)
         num_columns <- .Call(LGBM_BoosterGetNumFeature_R, private$handle) + 1L
+        # The C++ side returns a flat vector in row-major order, with the dimensions
+        # [rows, (classes,) features + 1, features + 1]. R arrays are column-major, so the
+        # dimensions are assigned in reverse order here and aperm() then reverses them.
         if (num_class > 1L) {
           dim(preds) <- c(num_columns, num_columns, num_class, num_row)
         } else {
           dim(preds) <- c(num_columns, num_columns, num_row)
         }
-        # the values are in row-major order, so the dimensions above are reversed
         preds <- aperm(preds)
       } else if (npred_per_case > 1L || predleaf || predcontrib) {
         preds <- matrix(preds, ncol = npred_per_case, byrow = TRUE)
