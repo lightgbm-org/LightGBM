@@ -183,7 +183,7 @@ if ($env:TASK -eq "bdist") {
 
 python "$env:BUILD_SOURCESDIRECTORY/.ci/test-imports.py" ; Assert-Output $?
 
-pytest -ra --cov=lightgbm --cov-fail-under=70 $tests ; Assert-Output $?
+pytest -ra --durations=25 --cov=lightgbm --cov-fail-under=70 $tests ; Assert-Output $?
 
 if (($env:TASK -eq "regular") -or ($env:TASK -eq "python")) {
     Set-Location "$env:BUILD_SOURCESDIRECTORY/examples/python-guide"

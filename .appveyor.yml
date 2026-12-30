@@ -17,6 +17,11 @@ environment:
 
 clone_depth: 5
 
+# avoid re-creating some expensive-to-recreate things on every PR
+# ref: https://www.appveyor.com/docs/build-cache/
+cache:
+  - .pixi\envs -> pixi.lock
+
 install:
   - git submodule update --init --recursive  # get `external_libs` folder
   - set PYTHON_VERSION=%CONFIGURATION%
