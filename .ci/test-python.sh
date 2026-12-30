@@ -51,6 +51,7 @@ cd "${BUILD_DIRECTORY}"
 
 PYTEST_ARGS=(
     -ra
+    --durations=25
     --cov=lightgbm
     --cov-fail-under=75
 )

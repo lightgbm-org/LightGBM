@@ -34,6 +34,7 @@ echo ""
 echo "running tests"
 pytest \
     -ra \
+    --durations=25 \
     --cov=lightgbm \
     --cov-fail-under=30 \
     tests/python_package_test/test_basic.py
