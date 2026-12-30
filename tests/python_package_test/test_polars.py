@@ -1,4 +1,5 @@
 # coding: utf-8
+import re
 from datetime import date, datetime
 from typing import Any, Dict, Optional
 from unittest import mock
@@ -9,7 +10,7 @@ import pytest
 
 import lightgbm as lgb
 
-from .utils import assert_datasets_equal, np_assert_array_equal
+from .utils import BuildInfo, assert_datasets_equal, np_assert_array_equal
 
 pl = pytest.importorskip("polars")
 
@@ -152,7 +153,13 @@ def test_dataset_construct_fields_fuzzy():
     polars_weights = generate_random_polars_series(num_datapoints=1000, seed=42, generate_nulls=False)
     polars_init_scores = generate_random_polars_series(num_datapoints=1000, seed=44, generate_nulls=False)
     polars_groups = pl.Series("group", [300, 400, 50, 250], dtype=pl.Int32)
-    polars_positions = pl.Series("position", np.random.default_rng(45).integers(0, 10, size=1000), dtype=pl.Int32)
+    # positions in learning to rank are not supported in the CUDA version yet
+    if BuildInfo.has_cuda:
+        polars_positions = None
+        numpy_positions = None
+    else:
+        polars_positions = pl.Series("position", np.random.default_rng(45).integers(0, 10, size=1000), dtype=pl.Int32)
+        numpy_positions = polars_positions.to_numpy()
 
     polars_dataset = lgb.Dataset(
         polars_frame,
@@ -170,11 +177,14 @@ def test_dataset_construct_fields_fuzzy():
         weight=polars_weights.to_numpy(),
         group=polars_groups.to_numpy(),
         init_score=polars_init_scores.to_numpy(),
-        position=polars_positions.to_numpy(),
+        position=numpy_positions,
     )
     pandas_dataset.construct()
 
-    for field in ("label", "weight", "group", "init_score", "position"):
+    fields = ["label", "weight", "group", "init_score"]
+    if not BuildInfo.has_cuda:
+        fields.append("position")
+    for field in fields:
         np_assert_array_equal(polars_dataset.get_field(field), pandas_dataset.get_field(field), strict=True)
 
 
@@ -248,6 +258,7 @@ def test_dataset_construct_groups(polars_type):
 
 
 @pytest.mark.parametrize("polars_type", _INTEGER_TYPES)
+@pytest.mark.skipif(BuildInfo.has_cuda, reason="Positions in learning to rank is not supported in CUDA version yet")
 def test_dataset_construct_position(polars_type):
     data = generate_dummy_polars_frame()
     positions = pl.Series("position", [0, 1, 2, 3, 4], dtype=polars_type)
@@ -260,6 +271,7 @@ def test_dataset_construct_position(polars_type):
 
 
 @pytest.mark.parametrize("polars_type", _INTEGER_TYPES)
+@pytest.mark.skipif(BuildInfo.has_cuda, reason="Positions in learning to rank is not supported in CUDA version yet")
 def test_dataset_construct_position_with_duplicates_and_out_of_order(polars_type):
     data = generate_dummy_polars_frame()
     positions = pl.Series("position", [15, 15, 8, 27, 15], dtype=polars_type)
@@ -735,3 +747,38 @@ def test_polars_unsupported_dtypes(dtype, values):
 
     with pytest.raises(ValueError, match="DataFrame dtypes must be int, float, bool, categorical or enum"):
         lgb.Dataset(df, label=y).construct()
+
+
+def test_add_features_from_other_dataframe_library_without_pyarrow_frees_raw_data():
+    pd = pytest.importorskip("pandas")
+    pl_df = pl.DataFrame({"a": [1.0, 2.0, 3.0]})
+    pd_df = pd.DataFrame({"b": [4.0, 5.0, 6.0]})
+
+    for self_df, other_df in [(pl_df, pd_df), (pd_df, pl_df)]:
+        ds = lgb.Dataset(self_df, free_raw_data=False).construct()
+        other = lgb.Dataset(other_df, free_raw_data=False).construct()
+        with (
+            mock.patch.object(lgb.basic, "_pyarrow_installed", return_value=False),
+            pytest.warns(UserWarning, match=".*") as record,
+        ):
+            ds.add_features_from(other)
+        assert ds.data is None
+
+        # all of the expected warnings should have been raised
+        messages = [str(w.message) for w in record]
+        assert len(messages) == 3, f"expected exactly 3 UserWarnings to be raised. Got {len(messages)}"
+
+        # message is "Cannot add features from <other> to <self>"
+        if self_df is pl_df:
+            from_type = "pandas"
+            to_type = "polars"
+        else:
+            from_type = "polars"
+            to_type = "pandas"
+        expected_warnings = [
+            "Combining raw data from different DataFrame libraries requires pyarrow",
+            rf"Cannot add features from raw data of type '{from_type}(\.[a-z]+)*\.DataFrame' to raw data of type '{to_type}(\.[a-z]+)*\.DataFrame'",
+            "Resetting categorical features.",
+        ]
+        for expected in expected_warnings:
+            assert any(re.match(expected, m) for m in messages), f"expected warning not raised: {expected}"

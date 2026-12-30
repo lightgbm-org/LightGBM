@@ -68,20 +68,34 @@ $settings = @{
 #  * https://github.com/PowerShell/PSScriptAnalyzer/issues/561
 #  * https://github.com/PowerShell/vscode-powershell/issues/3048
 #
-# lint-powershell.ps1 itself is included here because linting this script itself
-# sometimes fails (non-deterministically!) with an error like "Object reference not set to an instance of an object"
-#
 $files = @(
     Get-ChildItem -Path ./ -Recurse -Force -Filter '*.ps1' |
-        Where-Object { $_.FullName -notmatch '[/\\]bin[/\\]' } |
-        Where-Object { $_.FullName -notmatch '[/\\]external_libs[/\\]' } |
-        Where-Object { $_.FullName -notmatch '[/\\]\.pixi[/\\]' } |
-        Where-Object { $_.FullName -notmatch '[/\\]venv[/\\]' } |
-        Where-Object { $_.Name -ne 'lint-powershell.ps1' } |
-        ForEach-Object { $_.FullName }
-)
+        Where-Object { $_.FullName -notmatch '[/\\](bin|external_libs|\.pixi|venv)[/\\]' }
+).FullName
 
+# PSScriptAnalyzer sometimes fails non-deterministically with
+# "Object reference not set to an instance of an object".
+# Retry only that specific error, a few times, before failing.
+#
+# see:
+#
+#  * https://github.com/PowerShell/PSScriptAnalyzer/issues/1351
+#  * https://github.com/lightgbm-org/LightGBM/issues/7581
+#
+$maxAttempts = 3
 foreach ($file in $files) {
     Write-Output "linting '$file'"
-    Invoke-ScriptAnalyzer -Path $file -EnableExit -Settings $settings
+    for ($attempt = 1; $attempt -le $maxAttempts; $attempt++) {
+        try {
+            Invoke-ScriptAnalyzer -Path $file -EnableExit -Settings $settings
+            break
+        } catch {
+            $isFlakyError = $_.Exception.Message -match 'Object reference not set to an instance of an object'
+            if ($isFlakyError -and $attempt -lt $maxAttempts) {
+                Write-Output "  attempt $attempt failed with known flaky PSScriptAnalyzer error, retrying"
+            } else {
+                throw
+            }
+        }
+    }
 }

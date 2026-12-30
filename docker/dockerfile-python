@@ -31,7 +31,7 @@ RUN apt-get update && \
     # refs not reachable from any branch (like pull request merge commits) have to be fetched explicitly
     { git checkout "${LIGHTGBM_GIT_REF}" || \
       { git fetch origin "${LIGHTGBM_GIT_REF}" && git checkout FETCH_HEAD; }; } && \
-    git submodule update --init --recursive && \
+    git submodule update --init && \
     sh ./build-python.sh install && \
     # clean
     apt-get autoremove -y && \
