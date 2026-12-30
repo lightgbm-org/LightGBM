@@ -1203,7 +1203,7 @@ class LGBMModel(_LGBMModelBase):
 
         validate_features : bool, optional (default=False)
             If True, ensure that the features used to predict match the ones used to train.
-            Used only if data is pandas DataFrame.
+            Used only if data is a DataFrame (pandas DataFrame, pyarrow Table or polars DataFrame).
         **kwargs
             Other parameters for the prediction.
 
@@ -2217,7 +2217,7 @@ class LGBMClassifier(_LGBMClassifierBase, LGBMModel):
 
         validate_features : bool, optional (default=False)
             If True, ensure that the features used to predict match the ones used to train.
-            Used only if data is pandas DataFrame.
+            Used only if data is a DataFrame (pandas DataFrame, pyarrow Table or polars DataFrame).
         **kwargs
             Other parameters for the prediction.
 
@@ -2291,7 +2291,7 @@ class LGBMClassifier(_LGBMClassifierBase, LGBMModel):
 
         validate_features : bool, optional (default=False)
             If True, ensure that the features used to predict match the ones used to train.
-            Used only if data is pandas DataFrame.
+            Used only if data is a DataFrame (pandas DataFrame, pyarrow Table or polars DataFrame).
         **kwargs
             Other parameters for the prediction.
 
@@ -2358,7 +2358,7 @@ class LGBMClassifier(_LGBMClassifierBase, LGBMModel):
             If <= 0, all iterations from ``start_iteration`` are used (no limits).
         validate_features : bool, optional (default=False)
             If True, ensure that the features used to predict match the ones used to train.
-            Used only if data is pandas DataFrame.
+            Used only if data is a DataFrame (pandas DataFrame, pyarrow Table or polars DataFrame).
         **kwargs
             Other parameters forwarded to ``predict()``.
 
