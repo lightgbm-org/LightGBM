@@ -1865,7 +1865,10 @@ def test_estimator_fit_docstrings_are_consistent():
             @@ -61,3 +60,0 @@
             -feature_name : list of str, or 'auto', optional (default='auto')
             -    Feature names.
-            -    If 'auto' and data is pandas DataFrame, data columns names are used.
+            -    If 'auto' and data is pandas DataFrame, pyarrow Table, or polars DataFrame, data columns names are used.
+            @@ -68 +65 @@
+            -    If 'auto' and data is pandas DataFrame, pyarrow Table, or polars DataFrame, unordered categorical columns are used.
+            +    If 'auto' and data is pandas DataFrame, pandas unordered categorical columns are used.
             @@ -74,6 +71 @@
             -callbacks : list of callable, or None, optional (default=None)
             -    List of callback functions that are applied at each iteration.
@@ -1985,7 +1988,7 @@ def test_estimator_predict_docstrings_are_consistent():
             --- LGBMClassifier.predict
             +++ DaskLGBMClassifier.predict
             @@ -5 +5 @@
-            -X : numpy array, pandas DataFrame, scipy.sparse, list of lists of int or float of shape = [n_samples, n_features]
+            -X : numpy array, pandas DataFrame, pyarrow Table, polars DataFrame, scipy.sparse, list of lists of int or float of shape = [n_samples, n_features]
             +X : Dask Array or Dask DataFrame of shape = [n_samples, n_features]
             @@ -40 +40 @@
             -predicted_result : array-like of shape = [n_samples] or shape = [n_samples, n_classes]
