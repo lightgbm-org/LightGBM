@@ -2,6 +2,8 @@
 """Compatibility library."""
 
 import inspect
+from functools import cache
+from importlib.util import find_spec
 from typing import TYPE_CHECKING, Any, List
 
 # scikit-learn is intentionally imported first here,
@@ -153,6 +155,7 @@ try:
     from pandas import CategoricalDtype as pd_CategoricalDtype
     from pandas import DataFrame as pd_DataFrame
     from pandas import Series as pd_Series
+    from pandas import SparseDtype as pd_SparseDtype
     from pandas import concat
 
     PANDAS_INSTALLED = True
@@ -177,7 +180,21 @@ except ImportError:
         def __init__(self, *args: Any, **kwargs: Any):
             pass
 
+    class pd_SparseDtype:  # type: ignore
+        """Dummy class for pandas.SparseDtype."""
+
+        def __init__(self, *args: Any, **kwargs: Any):
+            pass
+
     concat = None
+
+"""pyarrow"""
+
+
+@cache
+def _pyarrow_installed() -> bool:
+    return find_spec("pyarrow") is not None
+
 
 """cpu_count()"""
 

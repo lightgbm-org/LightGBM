@@ -161,7 +161,7 @@ if ($env:TASK -eq "regular") {
     sh ./.ci/check-python-dists.sh ./dist ; Assert-Output $?
     Set-Location dist; pip install --no-deps @(Get-ChildItem "*py3-none-$env:WHEEL_PLATFORM_TAG.whl") ; Assert-Output $?
     cp @(Get-ChildItem "*py3-none-$env:WHEEL_PLATFORM_TAG.whl") "$env:BUILD_ARTIFACTSTAGINGDIRECTORY"
-} elseif (($env:APPVEYOR -eq "true") -and ($env:TASK -eq "python")) {
+} elseif ($env:TASK -eq "python") {
     if ($env:COMPILER -eq "MINGW") {
         sh ./build-python.sh install --mingw ; Assert-Output $?
     } else {
@@ -169,7 +169,7 @@ if ($env:TASK -eq "regular") {
     }
 }
 
-if (($env:TASK -eq "sdist") -or (($env:APPVEYOR -eq "true") -and ($env:TASK -eq "python"))) {
+if (($env:TASK -eq "sdist") -or ($env:TASK -eq "python")) {
     # cannot test C API with "sdist" task
     $tests = "$env:BUILD_SOURCESDIRECTORY/tests/python_package_test"
 } else {
@@ -185,7 +185,7 @@ python "$env:BUILD_SOURCESDIRECTORY/.ci/test-imports.py" ; Assert-Output $?
 
 pytest -ra --cov=lightgbm --cov-fail-under=70 $tests ; Assert-Output $?
 
-if (($env:TASK -eq "regular") -or (($env:APPVEYOR -eq "true") -and ($env:TASK -eq "python"))) {
+if (($env:TASK -eq "regular") -or ($env:TASK -eq "python")) {
     Set-Location "$env:BUILD_SOURCESDIRECTORY/examples/python-guide"
     @("import matplotlib", "matplotlib.use('Agg')") + (Get-Content "plot_example.py") | Set-Content "plot_example.py"
     # Prevent interactive window mode
