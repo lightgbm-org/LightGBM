@@ -8,6 +8,14 @@ SETUP_CONDA=${SETUP_CONDA:-"true"}
 
 ARCH=$(uname -m)
 
+# set up OS_NAME
+OS_NAME=$(uname -s | tr '[:upper:]' '[:lower:]' | sed 's/darwin/macos/')
+if [[ "${OS_NAME}" != "macos" ]] && [[ "${OS_NAME}" != "linux" ]]; then
+    echo "error: CI scripts expect OS_NAME to be 'linux' or 'macos', got '${OS_NAME}'"
+    exit 1
+fi
+export OS_NAME
+
 if [[ "${ARCH}" == "ppc64le" ]]; then
     # no additional setup needed... everything is already bundled in the CI image
     exit 0

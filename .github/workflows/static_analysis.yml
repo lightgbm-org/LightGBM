@@ -13,7 +13,6 @@ permissions:
 env:
   COMPILER: 'gcc'
   MAKEFLAGS: '-j4'
-  OS_NAME: 'linux'
 
 jobs:
   lint:
