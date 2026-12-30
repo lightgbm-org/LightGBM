@@ -8,6 +8,14 @@ SETUP_CONDA=${SETUP_CONDA:-"true"}
 
 ARCH=$(uname -m)
 
+# set up OS_NAME
+OS_NAME=$(uname -s | tr '[:upper:]' '[:lower:]' | sed 's/darwin/macos/')
+if [[ "${OS_NAME}" != "macos" ]] && [[ "${OS_NAME}" != "linux" ]]; then
+    echo "error: CI scripts expect OS_NAME to be 'linux' or 'macos', got '${OS_NAME}'"
+    exit 1
+fi
+export OS_NAME
+
 if [[ "${ARCH}" == "ppc64le" ]]; then
     # no additional setup needed... everything is already bundled in the CI image
     exit 0
@@ -36,9 +44,6 @@ if [[ $OS_NAME == "macos" ]]; then
         fi
     else  # gcc
         brew install 'gcc@14'
-    fi
-    if [[ $TASK == "mpi" ]]; then
-        brew install open-mpi
     fi
     if [[ $TASK == "swig" ]]; then
         if [[ "${ARCH}" == "x86_64" ]]; then
@@ -179,12 +184,6 @@ else  # Linux
             )
         else
             echo "libnccl-dev already installed"
-        fi
-        if [[ $COMPILER == "clang" ]]; then
-            APT_INSTALL_PACKAGES+=(
-                clang
-                libomp-dev
-            )
         fi
         apt-get install --no-install-recommends -y \
           "${APT_INSTALL_PACKAGES[@]}"

@@ -14,7 +14,9 @@ def matplotlib():
     mpl = pytest.importorskip("matplotlib")
     # use non-interactive, in-memory renderer
     mpl.use("Agg")
-    return mpl
+    yield mpl
+    # close the figures opened by the test, otherwise matplotlib warns once more than 20 are open
+    mpl.pyplot.close("all")
 
 
 @pytest.fixture(scope="module")
@@ -167,9 +169,10 @@ def test_plot_importance_zero_splits(matplotlib):
     )
     with pytest.raises(ValueError, match="No non-zero feature importances found"):
         lgb.plot_importance(model)
-    # ignore_zero=False should still produce a valid plot
+    # ignore_zero=False should still produce a valid plot, with an x-range that is not empty
     ax = lgb.plot_importance(model, ignore_zero=False)
     assert isinstance(ax, matplotlib.axes.Axes)
+    assert ax.get_xlim() == (0, 1)
     assert len(ax.patches) == X.shape[1]
 
 
@@ -633,7 +636,7 @@ def test_plot_metrics(params, breast_cancer_split, train_data, matplotlib):
         lgb.plot_metric(evals_result1)
 
     gbm2 = lgb.LGBMClassifier(n_estimators=10, num_leaves=3, verbose=-1)
-    gbm2.fit(X_train, y_train, eval_set=[(X_test, y_test)])
+    gbm2.fit(X_train, y_train, eval_X=X_test, eval_y=y_test)
     ax4 = lgb.plot_metric(gbm2, title=None, xlabel=None, ylabel=None)
     assert isinstance(ax4, matplotlib.axes.Axes)
     assert ax4.get_title() == ""
