@@ -1200,7 +1200,7 @@ class _InnerPredictor:
             Used only for txt data.
         validate_features : bool, optional (default=False)
             If True, ensure that the features used to predict match the ones used to train.
-            Used only if data is pandas DataFrame.
+            Used only if data is a DataFrame (pandas DataFrame, pyarrow Table or polars DataFrame).
 
             .. versionadded:: 4.0.0
 
@@ -5008,7 +5008,7 @@ class Booster:
             Used only if data is str.
         validate_features : bool, optional (default=False)
             If True, ensure that the features used to predict match the ones used to train.
-            Used only if data is pandas DataFrame.
+            Used only if data is a DataFrame (pandas DataFrame, pyarrow Table or polars DataFrame).
         **kwargs
             Other parameters for the prediction.
 
@@ -5150,7 +5150,7 @@ class Booster:
 
         validate_features : bool, optional (default=False)
             If True, ensure that the features used to refit the model match the original ones.
-            Used only if data is pandas DataFrame.
+            Used only if data is a DataFrame (pandas DataFrame, pyarrow Table or polars DataFrame).
 
             .. versionadded:: 4.0.0
 
