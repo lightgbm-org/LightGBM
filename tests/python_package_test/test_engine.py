@@ -5150,17 +5150,26 @@ def test_train_only_raises_num_rounds_warning_when_expected(capsys):
     assert_silent(capsys)
 
 
-def test_validate_features():
-    pd = pytest.importorskip("pandas")
+def _make_frame(backend, columns):
+    if backend == "pandas":
+        return pytest.importorskip("pandas").DataFrame(columns)
+    if backend == "polars":
+        return pytest.importorskip("polars").DataFrame(columns)
+    return pytest.importorskip("pyarrow").table(columns)
+
+
+@pytest.mark.parametrize("backend", ["pandas", "polars", "pyarrow"])
+def test_validate_features(backend):
     X, y = make_synthetic_regression()
     features = ["x1", "x2", "x3", "x4"]
-    df = pd.DataFrame(X, columns=features)
+    columns = {name: X[:, i] for i, name in enumerate(features)}
+    df = _make_frame(backend, columns)
     ds = lgb.Dataset(df, y)
     bst = lgb.train({"num_leaves": 15, "verbose": -1}, ds, num_boost_round=10)
     assert bst.feature_name() == features
 
     # try to predict with a different feature
-    df2 = df.rename(columns={"x3": "z"})
+    df2 = _make_frame(backend, {("z" if name == "x3" else name): col for name, col in columns.items()})
     with pytest.raises(lgb.basic.LightGBMError, match="Expected 'x3' at position 2 but found 'z'"):
         bst.predict(df2, validate_features=True)
 
@@ -5173,6 +5182,14 @@ def test_validate_features():
 
     # check that disabling the check doesn't raise the error
     bst.refit(df2, y, validate_features=False)
+
+    # try to predict with the same features in a different order
+    df3 = _make_frame(backend, {name: columns[name] for name in ["x2", "x1", "x3", "x4"]})
+    with pytest.raises(lgb.basic.LightGBMError, match="Expected 'x1' at position 0 but found 'x2'"):
+        bst.predict(df3, validate_features=True)
+
+    # check that disabling the check doesn't raise the error
+    bst.predict(df3, validate_features=False)
 
 
 def test_train_and_cv_raise_informative_error_for_train_set_of_wrong_type():
