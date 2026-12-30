@@ -45,6 +45,10 @@ void CUDARankXENDCG::Init(const Metadata& metadata, data_size_t num_data) {
   if (max_items_in_query_aligned_ >= 2048) {
     cuda_params_buffer_.Resize(static_cast<size_t>(num_data_));
   }
+  // LaunchGetGradientsKernel uses the global-memory kernel only above this size.
+  if (max_items_in_query_aligned_ > 2 * 1024) {
+    cuda_rho_buffer_.Resize(static_cast<size_t>(num_data_));
+  }
 }
 
 void CUDARankXENDCG::GenerateItemRands() const {
