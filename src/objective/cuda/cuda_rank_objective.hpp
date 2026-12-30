@@ -114,6 +114,7 @@ class CUDARankXENDCG : public CUDALambdaRankObjectiveInterface<RankXENDCG> {
   mutable std::vector<double> item_rands_;
   CUDAVector<double> cuda_item_rands_;
   CUDAVector<double> cuda_params_buffer_;
+  CUDAVector<double> cuda_rho_buffer_;
 };
 
 

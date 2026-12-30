@@ -42,8 +42,9 @@ void CUDARankXENDCG::Init(const Metadata& metadata, data_size_t num_data) {
   }
   item_rands_.resize(num_data, 0.0f);
   cuda_item_rands_.Resize(static_cast<size_t>(num_data));
-  if (max_items_in_query_aligned_ >= 2048) {
+  if (max_items_in_query_aligned_ > 2048) {
     cuda_params_buffer_.Resize(static_cast<size_t>(num_data_));
+    cuda_rho_buffer_.Resize(static_cast<size_t>(num_data_));
   }
 }
 

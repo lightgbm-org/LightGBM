@@ -415,7 +415,7 @@ __global__ void GetGradientsKernel_RankXENDCG_SharedMemory(
     __shared__ score_t shared_lambdas[SHARED_MEMORY_SIZE];
     __shared__ double reduce_result;
     if (query_item_count <= 1) {
-      for (data_size_t i = 0; i <= query_item_count; ++i) {
+      for (data_size_t i = static_cast<data_size_t>(threadIdx.x); i < query_item_count; i += static_cast<data_size_t>(blockDim.x)) {
         cuda_out_gradients_pointer[i] = 0.0f;
         cuda_out_hessians_pointer[i] = 0.0f;
       }
@@ -512,6 +512,7 @@ __global__ void GetGradientsKernel_RankXENDCG_GlobalMemory(
   const data_size_t num_queries,
   const data_size_t* cuda_query_boundaries,
   double* cuda_params_buffer,
+  double* cuda_rho_buffer,
   score_t* cuda_out_gradients,
   score_t* cuda_out_hessians) {
   const data_size_t query_index_start = static_cast<data_size_t>(blockIdx.x) * NUM_QUERY_PER_BLOCK;
@@ -526,12 +527,13 @@ __global__ void GetGradientsKernel_RankXENDCG_GlobalMemory(
     const double* cuda_scores_pointer = cuda_scores + item_index_start;
     const double* cuda_item_rands_pointer = cuda_item_rands + item_index_start;
     double* cuda_params_buffer_pointer = cuda_params_buffer + item_index_start;
+    double* cuda_rho_buffer_pointer = cuda_rho_buffer + item_index_start;
     const data_size_t block_reduce_size = query_item_count > 1024 ? 1024 : query_item_count;
     // assert that warpSize == 32, so we use buffer size 1024 / 32 = 32
     __shared__ double shared_buffer[1024 / WARPSIZE];
     __shared__ double reduce_result;
     if (query_item_count <= 1) {
-      for (data_size_t i = 0; i <= query_item_count; ++i) {
+      for (data_size_t i = static_cast<data_size_t>(threadIdx.x); i < query_item_count; i += static_cast<data_size_t>(blockDim.x)) {
         cuda_out_gradients_pointer[i] = 0.0f;
         cuda_out_hessians_pointer[i] = 0.0f;
       }
@@ -554,7 +556,7 @@ __global__ void GetGradientsKernel_RankXENDCG_GlobalMemory(
       thread_reduce_result = 0.0f;
       for (data_size_t i = static_cast<data_size_t>(threadIdx.x); i < query_item_count; i += static_cast<data_size_t>(blockDim.x)) {
         const double exp_value = exp(cuda_scores_pointer[i] - reduce_result);
-        cuda_out_hessians_pointer[i] = exp_value;
+        cuda_rho_buffer_pointer[i] = exp_value;
         thread_reduce_result += exp_value;
       }
       thread_reduce_result = ShuffleReduceSum<double>(thread_reduce_result, shared_buffer, block_reduce_size);
@@ -562,9 +564,8 @@ __global__ void GetGradientsKernel_RankXENDCG_GlobalMemory(
         reduce_result = thread_reduce_result;
       }
       __syncthreads();
-      // store probability into hessians
       for (data_size_t i = static_cast<data_size_t>(threadIdx.x); i < query_item_count; i += static_cast<data_size_t>(blockDim.x)) {
-        cuda_out_hessians_pointer[i] /= reduce_result;
+        cuda_rho_buffer_pointer[i] /= reduce_result;
       }
       __syncthreads();
 
@@ -584,9 +585,10 @@ __global__ void GetGradientsKernel_RankXENDCG_GlobalMemory(
       const double inv_denominator = reduce_result;
       thread_reduce_result = 0.0f;
       for (data_size_t i = static_cast<data_size_t>(threadIdx.x); i < query_item_count; i += static_cast<data_size_t>(blockDim.x)) {
-        const double term = -cuda_params_buffer_pointer[i] * inv_denominator + cuda_out_hessians_pointer[i];
+        const double prob = cuda_rho_buffer_pointer[i];
+        const double term = -cuda_params_buffer_pointer[i] * inv_denominator + prob;
         cuda_out_gradients_pointer[i] = static_cast<score_t>(term);
-        const double param = term / (1.0f - cuda_out_hessians_pointer[i]);
+        const double param = term / (1.0 - prob);
         cuda_params_buffer_pointer[i] = param;
         thread_reduce_result += param;
       }
@@ -598,9 +600,10 @@ __global__ void GetGradientsKernel_RankXENDCG_GlobalMemory(
       const double sum_l1 = reduce_result;
       thread_reduce_result = 0.0f;
       for (data_size_t i = static_cast<data_size_t>(threadIdx.x); i < query_item_count; i += static_cast<data_size_t>(blockDim.x)) {
-        const double term = cuda_out_hessians_pointer[i] * (sum_l1 - cuda_params_buffer_pointer[i]);
+        const double prob = cuda_rho_buffer_pointer[i];
+        const double term = prob * (sum_l1 - cuda_params_buffer_pointer[i]);
         cuda_out_gradients_pointer[i] += static_cast<score_t>(term);
-        const double param = term / (1.0f - cuda_out_hessians_pointer[i]);
+        const double param = term / (1.0 - prob);
         cuda_params_buffer_pointer[i] = param;
         thread_reduce_result += param;
       }
@@ -611,9 +614,9 @@ __global__ void GetGradientsKernel_RankXENDCG_GlobalMemory(
       __syncthreads();
       const double sum_l2 = reduce_result;
       for (data_size_t i = static_cast<data_size_t>(threadIdx.x); i < query_item_count; i += static_cast<data_size_t>(blockDim.x)) {
-        const double prob = cuda_out_hessians_pointer[i];
+        const double prob = cuda_rho_buffer_pointer[i];
         cuda_out_gradients_pointer[i] += static_cast<score_t>(prob * (sum_l2 - cuda_params_buffer_pointer[i]));
-        cuda_out_hessians_pointer[i] = static_cast<score_t>(prob * (1.0f - prob));
+        cuda_out_hessians_pointer[i] = static_cast<score_t>(prob * (1.0 - prob));
       }
       __syncthreads();
     }
@@ -654,6 +657,7 @@ void CUDARankXENDCG::LaunchGetGradientsKernel(const double* score, score_t* grad
       num_queries_,
       cuda_query_boundaries_,
       cuda_params_buffer_.RawData(),
+      cuda_rho_buffer_.RawData(),
       gradients,
       hessians);
   }

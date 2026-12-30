@@ -764,6 +764,49 @@ def test_ranking_prediction_early_stopping():
         np.testing.assert_allclose(ret_early, ret_early_more_strict)
 
 
+def test_rank_xendcg_single_item_and_large_query_high_score_gap():
+    # Regression test for https://github.com/lightgbm-org/LightGBM/issues/7557
+    device_type = "cuda" if BuildInfo.has_cuda else "cpu"
+
+    # 1. Trailing 1-item query in SharedMemory path
+    X_small = np.array([[1.0, 2.0], [3.0, 4.0], [5.0, 6.0]], dtype=np.float64)
+    y_small = np.array([1.0, 0.0, 1.0], dtype=np.float64)
+    d_small = lgb.Dataset(X_small, label=y_small, group=[2, 1])
+    params_small = {
+        "objective": "rank_xendcg",
+        "device_type": device_type,
+        "num_leaves": 4,
+        "min_data_in_leaf": 1,
+        "seed": 42,
+        "verbose": -1,
+    }
+    gbm_small = lgb.train(params_small, d_small, num_boost_round=1)
+    assert np.all(np.isfinite(gbm_small.predict(X_small)))
+
+    # 2. Large query (> 2048 items, GlobalMemory path) with large score gap + trailing 1-item query
+    n_large = 2050
+    n_total = n_large + 1
+    X_large = np.column_stack([np.arange(n_total, dtype=np.float64), np.arange(n_total, dtype=np.float64) % 7 + 1.0])
+    y_large = np.zeros(n_total, dtype=np.float64)
+    y_large[1] = 1.0
+    init_score = np.zeros(n_total, dtype=np.float64)
+    init_score[0] = 25.0
+    d_large = lgb.Dataset(X_large, label=y_large, group=[n_large, 1], init_score=init_score)
+    params_large = {
+        "objective": "rank_xendcg",
+        "device_type": device_type,
+        "num_leaves": 4,
+        "min_data_in_leaf": 1,
+        "min_sum_hessian_in_leaf": 0.0,
+        "seed": 42,
+        "verbose": -1,
+    }
+    gbm_large = lgb.train(params_large, d_large, num_boost_round=1)
+    preds = gbm_large.predict(X_large)
+    assert np.all(np.isfinite(preds))
+    assert gbm_large.dump_model()["tree_info"][0]["num_leaves"] > 1
+
+
 # Simulates position bias for a given ranking dataset.
 # The output dataset is identical to the input one with the exception for the relevance labels.
 # The new labels are generated according to an instance of a cascade user model:
