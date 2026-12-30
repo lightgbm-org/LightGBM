@@ -8,6 +8,14 @@ SETUP_CONDA=${SETUP_CONDA:-"true"}
 
 ARCH=$(uname -m)
 
+# set up OS_NAME
+OS_NAME=$(uname -s | tr '[:upper:]' '[:lower:]' | sed 's/darwin/macos/')
+if [[ "${OS_NAME}" != "macos" ]] && [[ "${OS_NAME}" != "linux" ]]; then
+    echo "error: CI scripts expect OS_NAME to be 'linux' or 'macos', got '${OS_NAME}'"
+    exit 1
+fi
+export OS_NAME
+
 if [[ "${ARCH}" == "ppc64le" ]]; then
     # no additional setup needed... everything is already bundled in the CI image
     exit 0
@@ -16,18 +24,33 @@ fi
 if [[ $OS_NAME == "macos" ]]; then
     # Check https://github.com/actions/runner-images/tree/main/images/macos for available
     # versions of Xcode
+    #
+    # NOTE: update 'install-libomp-macos.sh' if you update this version for x86_64 jobs
     xcode_path="/Applications/Xcode_16.0.app/Contents/Developer"
     sudo xcode-select -s "${xcode_path}" || exit 1
     if  [[ $COMPILER == "clang" ]]; then
-        brew install libomp
+        # Homebrew stopped provided pre-compiled packages for Intel Macs in mid-2026.
+        # (https://brew.sh/2026/06/11/homebrew-6.0.0/)
+        #
+        # To avoid building 'libomp' from source (which 'brew install libomp' would), use the
+        # pre-built OpenMP built for macOS support by the R Project's macOS maintainer(s).
+        if [[ "${ARCH}" == "x86_64" ]]; then
+            # R-package jobs get OpenMP from their 'pixi' environment instead
+            if [[ "${TASK}" != "r-package" ]]; then
+                "$(dirname "$0")/install-libomp-macos.sh" "${CI_CACHE_DIR}/libomp"
+            fi
+        else
+            brew install libomp
+        fi
     else  # gcc
         brew install 'gcc@14'
     fi
-    if [[ $TASK == "mpi" ]]; then
-        brew install open-mpi
-    fi
     if [[ $TASK == "swig" ]]; then
-        brew install swig
+        if [[ "${ARCH}" == "x86_64" ]]; then
+            "$(dirname "$0")/install-swig-macos.sh" "${CI_CACHE_DIR}/swig"
+        else
+            brew install swig
+        fi
     fi
 else  # Linux
     if type -f apt > /dev/null 2>&1; then
@@ -162,18 +185,12 @@ else  # Linux
         else
             echo "libnccl-dev already installed"
         fi
-        if [[ $COMPILER == "clang" ]]; then
-            APT_INSTALL_PACKAGES+=(
-                clang
-                libomp-dev
-            )
-        fi
         apt-get install --no-install-recommends -y \
           "${APT_INSTALL_PACKAGES[@]}"
     fi
 fi
 
-if [[ "${TASK}" != "cpp-tests" ]] && [[ "${TASK}" != "r-package" ]] && [[ "${TASK}" != "swig" ]]; then
+if [[ "${TASK}" != "cpp-tests" ]] && [[ "${TASK}" != "r-package" ]] && [[ "${TASK}" != "swig" ]] && [[ -z "${CI_PIXI_ENV:-}" ]]; then
     if [[ $SETUP_CONDA != "false" ]]; then
         curl \
             -sL \

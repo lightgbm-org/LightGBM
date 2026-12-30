@@ -1,0 +1,23 @@
+# patterns that should trigger all PR CI jobs
+
+# changes to PR CI configs always trigger CI
+\.ci/.*
+\.github/actions/files-changed/.*
+\.github/ci-trigger-patterns/common\.txt
+\.github/workflows/ci-images\.yml
+\.github/workflows/pr\.yml
+
+# anything that can affect the C++ build
+\.gitattributes
+\.gitignore
+\.gitmodules
+CMakeLists\.txt
+cmake/.*
+external_libs/.*
+include/.*
+LICENSE
+pixi\.lock
+pixi\.toml
+src/.*
+VERSION\.txt
+windows/.*

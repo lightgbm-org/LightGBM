@@ -162,12 +162,21 @@ def train(
     init_model : str, pathlib.Path, Booster or None, optional (default=None)
         Filename of LightGBM model or Booster instance used for continue training.
     keep_training_booster : bool, optional (default=False)
-        Whether the returned Booster will be used to keep training.
-        If False, the returned value will be converted into _InnerPredictor before returning.
-        This means you won't be able to use ``eval``, ``eval_train`` or ``eval_valid`` methods of the returned Booster.
-        When your model is very large and cause the memory error,
-        you can try to set this param to ``True`` to avoid the model conversion performed during the internal call of ``model_to_string``.
-        You can still use _InnerPredictor as ``init_model`` for future continue training.
+        Whether the returned Booster will be used to continue training in the same process.
+        If False, the returned Booster will not hold references to the training data or validation sets.
+        It can still be used to make predictions, and it can be passed as ``init_model`` to a new
+        ``train()`` call to continue training, but methods like ``update()``, ``eval_valid()``, etc.
+        may fail or return empty results.
+        Set this to ``True`` if you intend to continue training within the same process.
+
+        .. note::
+
+            Setting ``keep_training_booster=True`` should reduce the runtime for ``train()`` calls,
+            by avoiding a serialization-deserialization round trip where the ``Booster`` is written out
+            to a string.
+
+            It may also reduce peak memory usage for the same reason, if the model is very large.
+
     callbacks : list of callable, or None, optional (default=None)
         List of callback functions that are applied at each iteration.
         See Callbacks in Python API for more information.
@@ -319,7 +328,8 @@ def train(
     booster.best_iteration = 0
 
     # start training
-    for i in range(init_iteration, init_iteration + num_boost_round):
+    end_iteration = init_iteration + num_boost_round
+    for i in range(init_iteration, end_iteration):
         for cb in callbacks_before_iter:
             cb(
                 callback.CallbackEnv(
@@ -327,7 +337,7 @@ def train(
                     params=params,
                     iteration=i,
                     begin_iteration=init_iteration,
-                    end_iteration=init_iteration + num_boost_round,
+                    end_iteration=end_iteration,
                     evaluation_result_list=None,
                 )
             )
@@ -348,7 +358,7 @@ def train(
                         params=params,
                         iteration=i,
                         begin_iteration=init_iteration,
-                        end_iteration=init_iteration + num_boost_round,
+                        end_iteration=end_iteration,
                         evaluation_result_list=evaluation_result_list,
                     )
                 )
@@ -804,6 +814,11 @@ def cv(
     else:
         predictor = None
 
+    if predictor is not None:
+        init_iteration = predictor.current_iteration()
+    else:
+        init_iteration = 0
+
     if metrics is not None:
         for metric_alias in _ConfigAliases.get("metric"):
             params.pop(metric_alias, None)
@@ -852,15 +867,16 @@ def cv(
     callbacks_before_iter = sorted(callbacks_before_iter_set, key=attrgetter("order"))
     callbacks_after_iter = sorted(callbacks_after_iter_set, key=attrgetter("order"))
 
-    for i in range(num_boost_round):
+    end_iteration = init_iteration + num_boost_round
+    for i in range(init_iteration, end_iteration):
         for cb in callbacks_before_iter:
             cb(
                 callback.CallbackEnv(
                     model=cvbooster,
                     params=params,
                     iteration=i,
-                    begin_iteration=0,
-                    end_iteration=num_boost_round,
+                    begin_iteration=init_iteration,
+                    end_iteration=end_iteration,
                     evaluation_result_list=None,
                 )
             )
@@ -876,8 +892,8 @@ def cv(
                         model=cvbooster,
                         params=params,
                         iteration=i,
-                        begin_iteration=0,
-                        end_iteration=num_boost_round,
+                        begin_iteration=init_iteration,
+                        end_iteration=end_iteration,
                         evaluation_result_list=evaluation_result_list,
                     )
                 )
@@ -885,8 +901,9 @@ def cv(
             cvbooster.best_iteration = earlyStopException.best_iteration + 1
             for bst in cvbooster.boosters:
                 bst.best_iteration = cvbooster.best_iteration
+            num_best_cv_rounds = max(0, cvbooster.best_iteration - init_iteration)
             for k in results:
-                results[k] = results[k][: cvbooster.best_iteration]
+                results[k] = results[k][:num_best_cv_rounds]
             break
 
     if return_cvbooster:

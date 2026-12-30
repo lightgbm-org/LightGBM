@@ -42,11 +42,13 @@ env:
   # so our CI can too. Setting to a large value here just
   # to catch extreme problems
   _R_CHECK_PKG_SIZES_THRESHOLD_: 100
+  # all jobs here have the same 'TASK'
+  TASK: r-package
 
 jobs:
   test:
     # yamllint disable-line rule:line-length
-    name: ${{ matrix.task }} (${{ matrix.os-display-name || matrix.os }}, ${{ matrix.compiler }}, R ${{ matrix.r_version }}, ${{ matrix.build_type }})
+    name: r-package (${{ matrix.os-display-name || matrix.os }}, ${{ matrix.compiler }}, R ${{ matrix.r_version }}, ${{ matrix.build_type }})
     runs-on: ${{ matrix.os }}
     container: ${{ matrix.container }}
     timeout-minutes: 60
@@ -60,21 +62,18 @@ jobs:
           # CMake builds #
           ################
           - os: ubuntu-latest
-            task: r-package
             compiler: gcc
             r_version: 4.3
             build_type: cmake
             container: 'ubuntu:22.04'
             os-display-name: 'ubuntu22.04'
           - os: ubuntu-latest
-            task: r-package
             compiler: clang
             r_version: 4.3
             build_type: cmake
             container: 'ubuntu:22.04'
             os-display-name: 'ubuntu22.04'
           - os: windows-latest
-            task: r-package
             compiler: MINGW
             toolchain: MSYS
             r_version: 4.3
@@ -82,7 +81,6 @@ jobs:
             container: null
           # Visual Studio 2022
           - os: windows-2022
-            task: r-package
             compiler: MSVC
             toolchain: MSVC
             r_version: 4.3
@@ -92,14 +90,12 @@ jobs:
           # CRAN builds #
           ###############
           - os: windows-latest
-            task: r-package
             compiler: MINGW
             toolchain: MSYS
             r_version: 4.3
             build_type: cran
             container: null
           - os: ubuntu-latest
-            task: r-package
             compiler: gcc
             r_version: 4.3
             build_type: cran
@@ -108,7 +104,6 @@ jobs:
             produces-artifacts: 'true'
             artifact-name: r-cran-package
           - os: macos-15-intel
-            task: r-package
             compiler: clang
             # This 'r_version' is just for the display name in CI.
             # Version is locked in the pixi env.
@@ -118,7 +113,6 @@ jobs:
             pixi-env: 'r-macos-intel'
           # macos-15 = arm64
           - os: macos-15
-            task: r-package
             compiler: clang
             r_version: 4.3
             build_type: cran
@@ -160,7 +154,7 @@ jobs:
           submodules: true
       - name: Set up 'pixi' for jobs that need it
         if: matrix.pixi-env != ''
-        uses: prefix-dev/setup-pixi@ad1da6449d9e506fd127fd67ab2d054a769f6a94  # v0.11.2
+        uses: prefix-dev/setup-pixi@9936258fee697aff89b3fed6ca1f80a382ef694e  # v0.11.3
         with:
           environments: ${{ matrix.pixi-env }}
       - name: Install pandoc
@@ -192,21 +186,16 @@ jobs:
         if: startsWith(matrix.os, 'macos') || startsWith(matrix.os, 'ubuntu')
         shell: bash
         run: |
-          export TASK="${{ matrix.task }}"
           export COMPILER="${{ matrix.compiler }}"
-          if [[ "${{ matrix.os }}" =~ ^macos ]]; then
-              export OS_NAME="macos"
-          elif [[ "${{ matrix.os }}" == "ubuntu-latest" ]]; then
-              export OS_NAME="linux"
+          if [[ "${{ matrix.os }}" == "ubuntu-latest" ]]; then
               export IN_UBUNTU_BASE_CONTAINER="true"
           fi
           export BUILD_DIRECTORY="$GITHUB_WORKSPACE"
-          export LGB_VER=$(head -n 1 "${BUILD_DIRECTORY}/VERSION.txt")
           export PRODUCES_ARTIFACTS="${{ matrix.produces-artifacts }}"
           export R_VERSION="${{ matrix.r_version }}"
           export R_BUILD_TYPE="${{ matrix.build_type }}"
           $GITHUB_WORKSPACE/.ci/setup.sh
-          $GITHUB_WORKSPACE/.ci/test.sh
+          $GITHUB_WORKSPACE/.ci/test-r-package.sh
       - name: Setup and run tests on Windows
         if: startsWith(matrix.os, 'windows')
         shell: pwsh -command ". {0}"
@@ -217,7 +206,6 @@ jobs:
           $env:R_VERSION = "${{ matrix.r_version }}"
           $env:R_BUILD_TYPE = "${{ matrix.build_type }}"
           $env:COMPILER = "${{ matrix.compiler }}"
-          $env:TASK = "${{ matrix.task }}"
           & "$env:GITHUB_WORKSPACE/.ci/test-windows.ps1"
       - name: Upload artifacts
         if: ${{ matrix.produces-artifacts == 'true' }}
@@ -352,3 +340,42 @@ jobs:
           bash .ci/run-r-cmd-check.sh \
             "$(echo lightgbm_$(head -1 VERSION.txt).tar.gz)" \
             "${allowed_notes}"
+  r-check-docs:
+    name: r-package (check docs site build)
+    timeout-minutes: 60
+    runs-on: ubuntu-latest
+    container: rocker/verse  # zizmor: ignore[unpinned-images]
+    permissions:
+      contents: read
+    steps:
+      - name: Trust git cloning LightGBM
+        run: |
+          git config --global --add safe.directory "${GITHUB_WORKSPACE}"
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 5
+          persist-credentials: false
+          submodules: true
+      - name: Install packages
+        shell: bash
+        run: |
+          Rscript ./.ci/install-r-deps.R --build --include=roxygen2
+          sh build-cran-package.sh || exit 1
+          R CMD INSTALL --with-keep.source lightgbm_*.tar.gz || exit 1
+      - name: Test documentation
+        shell: bash --noprofile --norc {0}
+        run: |
+          Rscript .ci/build-docs.R || exit 1
+          num_doc_files_changed=$(
+              git diff --name-only | grep --count -E "\.Rd|NAMESPACE"
+          )
+          if [[ ${num_doc_files_changed} -gt 0 ]]; then
+              echo "Some R documentation files have changed. Please re-generate them and commit those changes."
+              echo ""
+              echo "    sh build-cran-package.sh"
+              echo "    R CMD INSTALL --with-keep.source lightgbm_*.tar.gz"
+              echo "    Rscript -e \"roxygen2::roxygenize('R-package/', load = 'installed')\""
+              echo ""
+              exit 1
+          fi

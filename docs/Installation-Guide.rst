@@ -137,8 +137,9 @@ From Command Line
 
    .. code:: console
 
-     git clone --recursive https://github.com/lightgbm-org/LightGBM
+     git clone https://github.com/lightgbm-org/LightGBM
      cd LightGBM
+     git submodule update --init
      cmake -B build -S . -A x64
      cmake --build build --target ALL_BUILD --config Release
 
@@ -153,8 +154,9 @@ MinGW-w64
 
    .. code:: console
 
-     git clone --recursive https://github.com/lightgbm-org/LightGBM
+     git clone https://github.com/lightgbm-org/LightGBM
      cd LightGBM
+     git submodule update --init
      cmake -B build -S . -G "MinGW Makefiles"
      cmake --build build -j4
 
@@ -184,8 +186,9 @@ gcc
 
    .. code:: sh
 
-     git clone --recursive https://github.com/lightgbm-org/LightGBM
+     git clone https://github.com/lightgbm-org/LightGBM
      cd LightGBM
+     git submodule update --init
      cmake -B build -S .
      cmake --build build -j4
 
@@ -198,8 +201,9 @@ Clang
 
    .. code:: sh
 
-     git clone --recursive https://github.com/lightgbm-org/LightGBM
+     git clone https://github.com/lightgbm-org/LightGBM
      cd LightGBM
+     git submodule update --init
      export CXX=clang++-14 CC=clang-14  # replace "14" with version of Clang installed on your machine
      cmake -B build -S .
      cmake --build build -j4
@@ -255,8 +259,9 @@ Apple Clang
 
    .. code:: sh
 
-     git clone --recursive https://github.com/lightgbm-org/LightGBM
+     git clone https://github.com/lightgbm-org/LightGBM
      cd LightGBM
+     git submodule update --init
      cmake -B build -S .
      cmake --build build -j4
 
@@ -273,8 +278,9 @@ gcc
 
    .. code:: sh
 
-     git clone --recursive https://github.com/lightgbm-org/LightGBM
+     git clone https://github.com/lightgbm-org/LightGBM
      cd LightGBM
+     git submodule update --init
      export CXX=g++-7 CC=gcc-7  # replace "7" with version of gcc installed on your machine
      cmake -B build -S .
      cmake --build build -j4
@@ -333,8 +339,9 @@ From Command Line
 
    .. code:: console
 
-     git clone --recursive https://github.com/lightgbm-org/LightGBM
+     git clone https://github.com/lightgbm-org/LightGBM
      cd LightGBM
+     git submodule update --init
      cmake -B build -S . -A x64 -DUSE_OPENMP=OFF
      cmake --build build --target ALL_BUILD --config Release
 
@@ -349,8 +356,9 @@ MinGW-w64
 
    .. code:: console
 
-     git clone --recursive https://github.com/lightgbm-org/LightGBM
+     git clone https://github.com/lightgbm-org/LightGBM
      cd LightGBM
+     git submodule update --init
      cmake -B build -S . -G "MinGW Makefiles" -DUSE_OPENMP=OFF
      cmake --build build -j4
 
@@ -377,8 +385,9 @@ gcc
 
    .. code:: sh
 
-     git clone --recursive https://github.com/lightgbm-org/LightGBM
+     git clone https://github.com/lightgbm-org/LightGBM
      cd LightGBM
+     git submodule update --init
      cmake -B build -S . -DUSE_OPENMP=OFF
      cmake --build build -j4
 
@@ -391,8 +400,9 @@ Clang
 
    .. code:: sh
 
-     git clone --recursive https://github.com/lightgbm-org/LightGBM
+     git clone https://github.com/lightgbm-org/LightGBM
      cd LightGBM
+     git submodule update --init
      export CXX=clang++-14 CC=clang-14  # replace "14" with version of Clang installed on your machine
      cmake -B build -S . -DUSE_OPENMP=OFF
      cmake --build build -j4
@@ -420,8 +430,9 @@ Apple Clang
 
    .. code:: sh
 
-     git clone --recursive https://github.com/lightgbm-org/LightGBM
+     git clone https://github.com/lightgbm-org/LightGBM
      cd LightGBM
+     git submodule update --init
      cmake -B build -S . -DUSE_OPENMP=OFF
      cmake --build build -j4
 
@@ -438,8 +449,9 @@ gcc
 
    .. code:: sh
 
-     git clone --recursive https://github.com/lightgbm-org/LightGBM
+     git clone https://github.com/lightgbm-org/LightGBM
      cd LightGBM
+     git submodule update --init
      export CXX=g++-7 CC=gcc-7  # replace "7" with version of gcc installed on your machine
      cmake -B build -S . -DUSE_OPENMP=OFF
      cmake --build build -j4
@@ -492,8 +504,9 @@ From Command Line
 
    .. code:: console
 
-     git clone --recursive https://github.com/lightgbm-org/LightGBM
+     git clone https://github.com/lightgbm-org/LightGBM
      cd LightGBM
+     git submodule update --init
      cmake -B build -S . -A x64 -DUSE_MPI=ON
      cmake --build build --target ALL_BUILD --config Release
 
@@ -518,8 +531,9 @@ gcc
 
    .. code:: sh
 
-     git clone --recursive https://github.com/lightgbm-org/LightGBM
+     git clone https://github.com/lightgbm-org/LightGBM
      cd LightGBM
+     git submodule update --init
      cmake -B build -S . -DUSE_MPI=ON
      cmake --build build -j4
 
@@ -532,8 +546,9 @@ Clang
 
    .. code:: sh
 
-     git clone --recursive https://github.com/lightgbm-org/LightGBM
+     git clone https://github.com/lightgbm-org/LightGBM
      cd LightGBM
+     git submodule update --init
      export CXX=clang++-14 CC=clang-14  # replace "14" with version of Clang installed on your machine
      cmake -B build -S . -DUSE_MPI=ON
      cmake --build build -j4
@@ -561,8 +576,9 @@ Apple Clang
 
    .. code:: sh
 
-     git clone --recursive https://github.com/lightgbm-org/LightGBM
+     git clone https://github.com/lightgbm-org/LightGBM
      cd LightGBM
+     git submodule update --init
      cmake -B build -S . -DUSE_MPI=ON
      cmake --build build -j4
 
@@ -579,8 +595,9 @@ gcc
 
    .. code:: sh
 
-     git clone --recursive https://github.com/lightgbm-org/LightGBM
+     git clone https://github.com/lightgbm-org/LightGBM
      cd LightGBM
+     git submodule update --init
      export CXX=g++-7 CC=gcc-7  # replace "7" with version of gcc installed on your machine
      cmake -B build -S . -DUSE_MPI=ON
      cmake --build build -j4
@@ -626,8 +643,9 @@ Following procedure is for the **MSVC** (Microsoft Visual C++) build.
 
    .. code:: console
 
-     git clone --recursive https://github.com/lightgbm-org/LightGBM
+     git clone https://github.com/lightgbm-org/LightGBM
      cd LightGBM
+     git submodule update --init
      cmake -B build -S . -A x64 -DUSE_GPU=ON -DBOOST_ROOT=C:/local/boost_1_63_0 -DBOOST_LIBRARYDIR=C:/local/boost_1_63_0/lib64-msvc-14.3
      # if you have installed NVIDIA CUDA to a customized location, you should specify paths to OpenCL headers and library like the following:
      # cmake -B build -S . -A x64 -DUSE_GPU=ON -DBOOST_ROOT=C:/local/boost_1_63_0 -DBOOST_LIBRARYDIR=C:/local/boost_1_63_0/lib64-msvc-14.3 -DOpenCL_LIBRARY="C:/Program Files/NVIDIA GPU Computing Toolkit/CUDA/v10.0/lib/x64/OpenCL.lib" -DOpenCL_INCLUDE_DIR="C:/Program Files/NVIDIA GPU Computing Toolkit/CUDA/v10.0/include"
@@ -661,8 +679,9 @@ gcc
 
    .. code:: sh
 
-     git clone --recursive https://github.com/lightgbm-org/LightGBM
+     git clone https://github.com/lightgbm-org/LightGBM
      cd LightGBM
+     git submodule update --init
      cmake -B build -S . -DUSE_GPU=ON
      # if you have installed NVIDIA CUDA to a customized location, you should specify paths to OpenCL headers and library like the following:
      # cmake -B build -S . -DUSE_GPU=ON -DOpenCL_LIBRARY=/usr/local/cuda/lib64/libOpenCL.so -DOpenCL_INCLUDE_DIR=/usr/local/cuda/include/
@@ -677,8 +696,9 @@ Clang
 
    .. code:: sh
 
-     git clone --recursive https://github.com/lightgbm-org/LightGBM
+     git clone https://github.com/lightgbm-org/LightGBM
      cd LightGBM
+     git submodule update --init
      export CXX=clang++-14 CC=clang-14  # replace "14" with version of Clang installed on your machine
      cmake -B build -S . -DUSE_GPU=ON
      # if you have installed NVIDIA CUDA to a customized location, you should specify paths to OpenCL headers and library like the following:
@@ -745,8 +765,9 @@ gcc
 
    .. code:: sh
 
-     git clone --recursive https://github.com/lightgbm-org/LightGBM
+     git clone https://github.com/lightgbm-org/LightGBM
      cd LightGBM
+     git submodule update --init
      cmake -B build -S . -DUSE_CUDA=ON
      cmake --build build -j4
 
@@ -759,8 +780,9 @@ Clang
 
    .. code:: sh
 
-     git clone --recursive https://github.com/lightgbm-org/LightGBM
+     git clone https://github.com/lightgbm-org/LightGBM
      cd LightGBM
+     git submodule update --init
      export CXX=clang++-14 CC=clang-14  # replace "14" with version of Clang installed on your machine
      cmake -B build -S . -DUSE_CUDA=ON
      cmake --build build -j4
@@ -804,8 +826,9 @@ gcc
 
    .. code:: sh
 
-     git clone --recursive https://github.com/lightgbm-org/LightGBM
+     git clone https://github.com/lightgbm-org/LightGBM
      cd LightGBM
+     git submodule update --init
      cmake -B build -S . -DUSE_ROCM=ON
      cmake --build build -j4
 
@@ -818,8 +841,9 @@ Clang
 
    .. code:: sh
 
-     git clone --recursive https://github.com/lightgbm-org/LightGBM
+     git clone https://github.com/lightgbm-org/LightGBM
      cd LightGBM
+     git submodule update --init
      export CXX=clang++-14 CC=clang-14  # replace "14" with version of Clang installed on your machine
      cmake -B build -S . -DUSE_ROCM=ON
      cmake --build build -j4
@@ -855,8 +879,9 @@ VS Build Tools
 
    .. code:: console
 
-     git clone --recursive https://github.com/lightgbm-org/LightGBM
+     git clone https://github.com/lightgbm-org/LightGBM
      cd LightGBM
+     git submodule update --init
      cmake -B build -S . -A x64 -DUSE_SWIG=ON
      cmake --build build --target ALL_BUILD --config Release
 
@@ -871,8 +896,9 @@ MinGW-w64
 
    .. code:: console
 
-     git clone --recursive https://github.com/lightgbm-org/LightGBM
+     git clone https://github.com/lightgbm-org/LightGBM
      cd LightGBM
+     git submodule update --init
      cmake -B build -S . -G "MinGW Makefiles" -DUSE_SWIG=ON
      cmake --build build -j4
 
@@ -898,8 +924,9 @@ gcc
 
    .. code:: sh
 
-     git clone --recursive https://github.com/lightgbm-org/LightGBM
+     git clone https://github.com/lightgbm-org/LightGBM
      cd LightGBM
+     git submodule update --init
      cmake -B build -S . -DUSE_SWIG=ON
      cmake --build build -j4
 
@@ -912,8 +939,9 @@ Clang
 
    .. code:: sh
 
-     git clone --recursive https://github.com/lightgbm-org/LightGBM
+     git clone https://github.com/lightgbm-org/LightGBM
      cd LightGBM
+     git submodule update --init
      export CXX=clang++-14 CC=clang-14  # replace "14" with version of Clang installed on your machine
      cmake -B build -S . -DUSE_SWIG=ON
      cmake --build build -j4
@@ -940,8 +968,9 @@ Apple Clang
 
    .. code:: sh
 
-     git clone --recursive https://github.com/lightgbm-org/LightGBM
+     git clone https://github.com/lightgbm-org/LightGBM
      cd LightGBM
+     git submodule update --init
      cmake -B build -S . -DUSE_SWIG=ON
      cmake --build build -j4
 
@@ -959,8 +988,9 @@ gcc
 
    .. code:: sh
 
-     git clone --recursive https://github.com/lightgbm-org/LightGBM
+     git clone https://github.com/lightgbm-org/LightGBM
      cd LightGBM
+     git submodule update --init
      export CXX=g++-7 CC=gcc-7  # replace "7" with version of gcc installed on your machine
      cmake -B build -S . -DUSE_SWIG=ON
      cmake --build build -j4
@@ -995,8 +1025,9 @@ VS Build Tools
 
    .. code:: console
 
-     git clone --recursive https://github.com/lightgbm-org/LightGBM
+     git clone https://github.com/lightgbm-org/LightGBM
      cd LightGBM
+     git submodule update --init
      cmake -B build -S . -A x64 -DBUILD_CPP_TEST=ON
      cmake --build build --target testlightgbm --config Debug
 
@@ -1011,8 +1042,9 @@ MinGW-w64
 
    .. code:: console
 
-     git clone --recursive https://github.com/lightgbm-org/LightGBM
+     git clone https://github.com/lightgbm-org/LightGBM
      cd LightGBM
+     git submodule update --init
      cmake -B build -S . -G "MinGW Makefiles" -DBUILD_CPP_TEST=ON
      cmake --build build --target testlightgbm -j4
 
@@ -1039,8 +1071,9 @@ gcc
 
    .. code:: sh
 
-     git clone --recursive https://github.com/lightgbm-org/LightGBM
+     git clone https://github.com/lightgbm-org/LightGBM
      cd LightGBM
+     git submodule update --init
      cmake -B build -S . -DBUILD_CPP_TEST=ON
      cmake --build build --target testlightgbm -j4
 
@@ -1053,8 +1086,9 @@ Clang
 
    .. code:: sh
 
-     git clone --recursive https://github.com/lightgbm-org/LightGBM
+     git clone https://github.com/lightgbm-org/LightGBM
      cd LightGBM
+     git submodule update --init
      export CXX=clang++-14 CC=clang-14  # replace "14" with version of Clang installed on your machine
      cmake -B build -S . -DBUILD_CPP_TEST=ON
      cmake --build build --target testlightgbm -j4
@@ -1082,8 +1116,9 @@ Apple Clang
 
    .. code:: sh
 
-     git clone --recursive https://github.com/lightgbm-org/LightGBM
+     git clone https://github.com/lightgbm-org/LightGBM
      cd LightGBM
+     git submodule update --init
      cmake -B build -S . -DBUILD_CPP_TEST=ON
      cmake --build build --target testlightgbm -j4
 
@@ -1100,8 +1135,9 @@ gcc
 
    .. code:: sh
 
-     git clone --recursive https://github.com/lightgbm-org/LightGBM
+     git clone https://github.com/lightgbm-org/LightGBM
      cd LightGBM
+     git submodule update --init
      export CXX=g++-7 CC=gcc-7  # replace "7" with version of gcc installed on your machine
      cmake -B build -S . -DBUILD_CPP_TEST=ON
      cmake --build build --target testlightgbm -j4

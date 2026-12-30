@@ -2,6 +2,10 @@ name: Python-package
 
 on:
   workflow_call:
+    secrets:
+      ANACONDA_API_TOKEN_LIGHTGBM_PACKAGES:
+        description: 'Token for uploading nightly packages to anaconda.org (only used on pushes to main)'
+        required: false
 
 # default to 0 permissions
 # (job-level overrides add the minimal permissions needed)
@@ -17,6 +21,9 @@ env:
   CMAKE_BUILD_PARALLEL_LEVEL: 4
   # avoid interactive prompts in Debian-based distributions
   DEBIAN_FRONTEND: noninteractive
+  # parallelize compilation if 'make' is invoked
+  # (can happen, for example, on macOS if Homebrew doesn't have bottles or some Python dependencies don't have wheels)
+  MAKEFLAGS: "-j4"
   # On runners using nvidia-container-runtime with Docker, ensure GPUs are available to running processes.
   #
   # ref: https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/docker-specialized.html
@@ -48,7 +55,7 @@ jobs:
           export CONDA=\$HOME/miniforge
           export PATH=\$CONDA/bin:\$PATH
           ${{ env.BUILD_DIRECTORY }}/.ci/setup.sh || exit 1
-          ${{ env.BUILD_DIRECTORY }}/.ci/test.sh || exit 1
+          ${{ env.BUILD_DIRECTORY }}/.ci/test-python.sh || exit 1
           EOF
           IMAGE_URI="lightgbm/vsts-agent:manylinux2014_aarch64"
           docker pull "${IMAGE_URI}" || exit 1
@@ -59,7 +66,6 @@ jobs:
             --env BUILD_ARTIFACTSTAGINGDIRECTORY=${{ env.BUILD_DIRECTORY }}/artifacts/ \
             --env COMPILER=gcc \
             --env METHOD=wheel \
-            --env OS_NAME=linux \
             --env PRODUCES_ARTIFACTS=true \
             --env PYTHON_VERSION="3.12" \
             --env TASK=bdist \
@@ -78,7 +84,8 @@ jobs:
     name: ${{ matrix.task }} ${{ matrix.method }} (${{ matrix.os-display-name || matrix.os }}, ${{ matrix.compiler }}, Python ${{ matrix.python_version }})
     runs-on: ${{ matrix.os }}
     container: ${{ matrix.container }}
-    timeout-minutes: 60
+    # TODO: revert to 60 mins as part of https://github.com/lightgbm-org/LightGBM/issues/7575
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
@@ -88,6 +95,10 @@ jobs:
             compiler: MSVC
             python_version: '3.11'
             pixi-env: 'py311'
+          - os: windows-2022
+            task: python
+            compiler: MINGW
+            python_version: '3.13'
           - os: ubuntu-latest
             container: &ubuntu_latest_image ubuntu:22.04
             os-display-name: &ubuntu_latest_display_name 'ubuntu22.04'
@@ -184,7 +195,8 @@ jobs:
             method: wheel
             produces-artifacts: 'true'
             artifact-name: 'macosx-amd64-wheel'
-            python_version: '3.12'
+            python_version: '3.14'
+            pixi-env: 'py314-macos-intel'
           - os: macos-15
             task: bdist
             compiler: clang
@@ -197,7 +209,8 @@ jobs:
             compiler: clang
             produces-artifacts: 'true'
             artifact-name: 'macosx-amd64-liblightgbm'
-            python_version: '3.12'
+            python_version: '3.14'
+            pixi-env: 'py314-macos-intel'
           - os: ubuntu-latest
             container: *manylinux_amd64_image
             os-display-name: *manylinux_amd64_display_name
@@ -215,7 +228,6 @@ jobs:
             compiler: gcc
             method: wheel
             python_version: '3.12'
-            pixi-env: 'py311'
             in-ubuntu-base-container: 'false'
             setup-conda: 'false'
             produces-artifacts: 'true'
@@ -226,7 +238,6 @@ jobs:
             task: sdist
             compiler: gcc
             python_version: '3.12'
-            pixi-env: 'py311'
             in-ubuntu-base-container: 'false'
             setup-conda: 'false'
             produces-artifacts: 'true'
@@ -294,35 +305,36 @@ jobs:
           fetch-depth: 5
           persist-credentials: false
           submodules: true
+      - name: Cache libomp on Intel macOS
+        if: matrix.os == 'macos-15-intel'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ${{ runner.temp }}/ci-cache/libomp
+          # downloads universal (x86_64 + arm64) builds, so no need to have separate cache entries by arch
+          key: libomp-${{ hashFiles('.ci/install-libomp-macos.sh') }}
       - name: Set up Python on Windows
         if: startsWith(matrix.os, 'windows') && matrix.setup-conda == 'false'
-        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: ${{ matrix.python_version }}
       - name: Set up 'pixi' for jobs that need it
         if: matrix.pixi-env != ''
-        uses: prefix-dev/setup-pixi@ad1da6449d9e506fd127fd67ab2d054a769f6a94  # v0.11.2
+        uses: prefix-dev/setup-pixi@9936258fee697aff89b3fed6ca1f80a382ef694e  # v0.11.3
         with:
           environments: ${{ matrix.pixi-env }}
       - name: Setup and run tests on Linux and macOS
         if: startsWith(matrix.os, 'macos') || startsWith(matrix.os, 'ubuntu') || endsWith(matrix.os, 'gpu-amd64')
         shell: bash
+        env:
+          # directory restored / saved by 'actions/cache' steps
+          CI_CACHE_DIR: ${{ runner.temp }}/ci-cache
+          CI_PIXI_ENV: ${{ matrix.pixi-env }}
         run: |
           export COMPILER="${{ matrix.compiler }}"
           export IN_UBUNTU_BASE_CONTAINER="${{ matrix.in-ubuntu-base-container }}"
           export SETUP_CONDA="${{ matrix.setup-conda }}"
           export TASK="${{ matrix.task }}"
           export METHOD="${{ matrix.method }}"
-          if [[ "${{ matrix.os }}" =~ ^macos ]]; then
-              export OS_NAME="macos"
-          elif \
-            [[ "${{ matrix.os }}" == "ubuntu-latest" ]] \
-            || [[ "${{ matrix.os }}" == "github-hosted-linux-gpu-amd64" ]] \
-            || [[ "${{ matrix.os }}" == "ubuntu-24.04-ppc64le-p10" ]];
-          then
-              export OS_NAME="linux"
-              export PATH="/usr/lib64/openmpi/bin:${PATH}"
-          fi
           export PYTHON_VERSION="${{ matrix.python_version }}"
           export BUILD_DIRECTORY="$GITHUB_WORKSPACE"
           # some pre-built images already have 'CONDA' set
@@ -332,7 +344,16 @@ jobs:
           export PATH=${CONDA}/bin:${PATH}
           export PRODUCES_ARTIFACTS="${{ matrix.produces-artifacts }}"
           $GITHUB_WORKSPACE/.ci/setup.sh || exit 1
-          $GITHUB_WORKSPACE/.ci/test.sh || exit 1
+          $GITHUB_WORKSPACE/.ci/test-python.sh || exit 1
+      # The runner image ships MinGW-w64 in C:\mingw64. Put it first on PATH so CMake
+      # doesn't pick up some other gcc (e.g. the one bundled with Strawberry Perl).
+      #
+      # ref: https://github.com/actions/runner-images/blob/main/images/windows/scripts/build/Install-Mingw64.ps1
+      - name: Put MinGW-w64 on PATH
+        if: startsWith(matrix.os, 'windows') && matrix.compiler == 'MINGW'
+        shell: pwsh -command ". {0}"
+        run: |
+          "C:\mingw64\bin" | Out-File -FilePath "$env:GITHUB_PATH" -Encoding utf8 -Append
       - name: Install OpenCL on Windows
         if: startsWith(matrix.os, 'windows') && (matrix.task == 'bdist') && matrix.setup-conda != 'false'
         shell: pwsh -command ". {0}"
