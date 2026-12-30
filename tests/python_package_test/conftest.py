@@ -25,20 +25,8 @@ def model_filepath_binary_classification(model_file_dir: Path) -> Path:
 
 
 @pytest.fixture(scope="session")
-def model_text_binary_classification(model_filepath_binary_classification) -> str:
-    with open(model_filepath_binary_classification) as f:
-        return f.read()
-
-
-@pytest.fixture(scope="session")
 def model_filepath_multiclass_classification(model_file_dir: Path) -> Path:
     return model_file_dir / "multiclass-classification.txt"
-
-
-@pytest.fixture(scope="session")
-def model_text_multiclass_classification(model_filepath_multiclass_classification) -> str:
-    with open(model_filepath_multiclass_classification) as f:
-        return f.read()
 
 
 @pytest.fixture(scope="session")
@@ -47,6 +35,11 @@ def model_filepath_regression(model_file_dir: Path) -> Path:
 
 
 @pytest.fixture(scope="session")
-def model_text_regression(model_filepath_regression) -> str:
+def model_text_regression(model_filepath_regression) -> Path:
     with open(model_filepath_regression) as f:
         return f.read()
+
+
+@pytest.fixture(scope="session")
+def model_filepath_regression_stub(model_file_dir: Path) -> Path:
+    return model_file_dir / "regression-stub.txt"

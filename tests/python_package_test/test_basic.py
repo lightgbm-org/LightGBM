@@ -132,23 +132,25 @@ def test_reset_parameter_on_loaded_model(tmp_path):
 
 
 @pytest.mark.parametrize(
-    "fixture_name",
+    ("fixture_name", "expected_num_iterations"),
     [
-        "model_filepath_binary_classification",
-        "model_filepath_multiclass_classification",
-        "model_filepath_regression",
-        "model_text_binary_classification",
-        "model_text_multiclass_classification",
-        "model_text_regression",
+        pytest.param("model_filepath_binary_classification", 3, id="binary-classification"),
+        pytest.param("model_filepath_multiclass_classification", 3, id="multiclass-classification"),
+        pytest.param("model_filepath_regression", 3, id="regression"),
+        pytest.param("model_filepath_regression_stub", 1, id="stub"),
     ],
 )
-def test_model_loading_minimally_works(fixture_name, request):
+def test_model_loading_minimally_works(fixture_name, expected_num_iterations, request):
     model = request.getfixturevalue(fixture_name)
-    if isinstance(model, Path):
-        bst = lgb.Booster(model_file=model)
-    else:
-        bst = lgb.Booster(model_str=model)
-    assert bst.num_trees() / bst.num_model_per_iteration() == 3
+
+    # from file
+    bst = lgb.Booster(model_file=model)
+    assert bst.num_trees() / bst.num_model_per_iteration() == expected_num_iterations
+
+    # from string
+    with open(model) as f:
+        bst = lgb.Booster(model_str=f.read())
+    assert bst.num_trees() / bst.num_model_per_iteration() == expected_num_iterations
 
 
 def test_model_loading_raises_informative_error_on_non_exist_file():

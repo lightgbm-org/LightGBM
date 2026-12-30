@@ -75,10 +75,7 @@ class ThreadExceptionHelper {
   }
   void CaptureException() {
     // only catch first exception.
-    if (ex_ptr_ != nullptr) {
-      return;
-    }
-    std::unique_lock<std::mutex> guard(lock_);
+    std::lock_guard<std::mutex> guard(lock_);
     if (ex_ptr_ != nullptr) {
       return;
     }

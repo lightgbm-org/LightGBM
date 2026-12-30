@@ -51,3 +51,15 @@ bst = lgb.train(
     num_boost_round=3,
 )
 bst.save_model("regression.txt")
+
+# --- regression (0-tree stub) --- #
+X, y = make_regression(n_samples=100, n_features=3, random_state=773)
+bst = lgb.train(
+    params={
+        "objective": "regression",
+        "min_data_in_leaf": X.shape[0] + 1,
+    },
+    train_set=lgb.Dataset(X, label=y),
+    num_boost_round=1,
+)
+bst.save_model("regression-stub.txt")
