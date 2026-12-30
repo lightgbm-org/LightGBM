@@ -78,22 +78,18 @@ _LGBM_GroupType = Union[
     List[float],
     List[int],
     np.ndarray,
-    pd_Series,
     nwt.IntoSeries,
 ]
 # 'position' intentionally does not support 'list' inputs
 # ref: https://github.com/lightgbm-org/LightGBM/pull/5929#discussion_r1262646998
 _LGBM_PositionType = Union[
     np.ndarray,
-    pd_Series,
     nwt.IntoSeries,
 ]
 _LGBM_InitScoreType = Union[
     List[float],
     List[List[float]],
     np.ndarray,
-    pd_Series,
-    pd_DataFrame,
     nwt.IntoSeries,
     nwt.IntoDataFrame,
 ]
@@ -101,7 +97,6 @@ _LGBM_TrainDataType = Union[
     str,
     Path,
     np.ndarray,
-    pd_DataFrame,
     scipy.sparse.spmatrix,
     "Sequence",
     List["Sequence"],
@@ -112,8 +107,6 @@ _LGBM_LabelType = Union[
     List[float],
     List[int],
     np.ndarray,
-    pd_Series,
-    pd_DataFrame,
     nwt.IntoSeries,
     nwt.IntoDataFrame,
 ]
@@ -121,7 +114,6 @@ _LGBM_PredictDataType = Union[
     str,
     Path,
     np.ndarray,
-    pd_DataFrame,
     scipy.sparse.spmatrix,
     nwt.IntoDataFrame,
 ]
@@ -138,7 +130,6 @@ _LGBM_WeightType = Union[
     List[float],
     List[int],
     np.ndarray,
-    pd_Series,
     nwt.IntoSeries,
 ]
 _LGBM_SetFieldType = Union[
@@ -147,8 +138,7 @@ _LGBM_SetFieldType = Union[
     List[float],
     List[int],
     np.ndarray,
-    pd_Series,
-    pd_DataFrame,
+    nwt.IntoSeries,
     nwt.IntoDataFrame,
 ]
 
