@@ -191,10 +191,13 @@ def test_dataset_construct_fields_fuzzy():
 # -------------------------------------------- LABELS ------------------------------------------- #
 
 
+@pytest.mark.parametrize("as_frame", [False, True], ids=["series", "one_column_frame"])
 @pytest.mark.parametrize("polars_type", _INTEGER_TYPES + _FLOAT_TYPES)
-def test_dataset_construct_labels(polars_type):
+def test_dataset_construct_labels(polars_type, as_frame):
     data = generate_dummy_polars_frame()
     labels = pl.Series("label", [0, 1, 0, 0, 1], dtype=polars_type)
+    if as_frame:
+        labels = labels.to_frame()
     dataset = lgb.Dataset(data, label=labels, params=dummy_dataset_params())
     dataset.construct()
 
@@ -203,15 +206,25 @@ def test_dataset_construct_labels(polars_type):
     np_assert_array_equal(expected, dataset.get_field("label"), strict=True)
 
 
-def test_dataset_construct_labels_boolean():
+@pytest.mark.parametrize("as_frame", [False, True], ids=["series", "one_column_frame"])
+def test_dataset_construct_labels_boolean(as_frame):
     data = generate_dummy_polars_frame()
     labels = pl.Series("label", [False, True, False, False, True], dtype=pl.Boolean)
+    if as_frame:
+        labels = labels.to_frame()
     dataset = lgb.Dataset(data, label=labels, params=dummy_dataset_params())
     dataset.construct()
 
     expected = np.array([0, 1, 0, 0, 1], dtype=np.float32)
     np_assert_array_equal(expected, dataset.get_label(), strict=True)
     np_assert_array_equal(expected, dataset.get_field("label"), strict=True)
+
+
+def test_dataset_construct_labels_multi_column_frame_raises():
+    data = generate_dummy_polars_frame()
+    labels = pl.DataFrame({"a": [0, 1, 0, 0, 1], "b": [0, 1, 0, 0, 1]})
+    with pytest.raises(ValueError, match="DataFrame for label cannot have multiple columns"):
+        lgb.Dataset(data, label=labels, params=dummy_dataset_params()).construct()
 
 
 # ------------------------------------------- WEIGHTS ------------------------------------------- #

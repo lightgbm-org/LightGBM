@@ -231,10 +231,13 @@ def test_dataset_construct_fields_fuzzy():
         [[0], [], [1, 0], [], [], [0, 1], []],
     ],
 )
+@pytest.mark.parametrize("as_frame", [False, True], ids=["series", "one_column_frame"])
 @pytest.mark.parametrize("arrow_type", _INTEGER_TYPES + _FLOAT_TYPES)
-def test_dataset_construct_labels(label_data, arrow_type):
+def test_dataset_construct_labels(label_data, arrow_type, as_frame):
     data = generate_dummy_arrow_table()
     labels = pa.chunked_array(label_data, type=arrow_type)
+    if as_frame:
+        labels = pa.table({"label": labels})
     dataset = lgb.Dataset(data, label=labels, params=dummy_dataset_params())
     dataset.construct()
 
@@ -252,15 +255,25 @@ def test_dataset_construct_labels(label_data, arrow_type):
         [[False], [], [True, False], [], [], [False, True], []],
     ],
 )
-def test_dataset_construct_labels_boolean(label_data):
+@pytest.mark.parametrize("as_frame", [False, True], ids=["series", "one_column_frame"])
+def test_dataset_construct_labels_boolean(label_data, as_frame):
     data = generate_dummy_arrow_table()
     labels = pa.chunked_array(label_data, type=pa.bool_())
+    if as_frame:
+        labels = pa.table({"label": labels})
     dataset = lgb.Dataset(data, label=labels, params=dummy_dataset_params())
     dataset.construct()
 
     expected = np.array([0, 1, 0, 0, 1], dtype=np.float32)
     np_assert_array_equal(expected, dataset.get_label(), strict=True)
     np_assert_array_equal(expected, dataset.get_field("label"), strict=True)
+
+
+def test_dataset_construct_labels_multi_column_frame_raises():
+    data = generate_dummy_arrow_table()
+    labels = pa.table({"a": [0, 1, 0, 0, 1], "b": [0, 1, 0, 0, 1]})
+    with pytest.raises(ValueError, match="DataFrame for label cannot have multiple columns"):
+        lgb.Dataset(data, label=labels, params=dummy_dataset_params()).construct()
 
 
 # ------------------------------------------- WEIGHTS ------------------------------------------- #
