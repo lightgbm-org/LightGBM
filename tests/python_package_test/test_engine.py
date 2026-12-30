@@ -12,7 +12,15 @@ from shutil import copyfile
 import numpy as np
 import psutil
 import pytest
-from scipy.sparse import csr_matrix, isspmatrix_csc, isspmatrix_csr
+from scipy.sparse import (
+    bsr_matrix,
+    coo_matrix,
+    csr_matrix,
+    dok_matrix,
+    isspmatrix_csc,
+    isspmatrix_csr,
+    lil_matrix,
+)
 from sklearn.datasets import load_svmlight_file, make_blobs, make_classification, make_multilabel_classification
 from sklearn.metrics import (
     average_precision_score,
@@ -195,6 +203,51 @@ def test_weighted_percentile_inside_label_range(objective):
     # median of y; verify it matches the expected 2 + 1/3.
     if objective == "regression_l1":
         np.testing.assert_allclose(preds, 2.0 + 1.0 / 3.0, rtol=1e-6)
+
+
+@pytest.mark.parametrize(
+    ("objective", "alpha"),
+    # For L1 (median) and quantile (arbitrary percentile) objectives, in the CUDA build
+    # LightGBM sorts the labels then processes them in blocks of 1024 rows at a time.
+    #
+    # This is a regression test for https://github.com/lightgbm-org/LightGBM/issues/7599,
+    # a bug where results from different blocks were combined incorrectly.
+    #
+    # Choices below try to hit each block, to prevent that from happening again.
+    [
+        # L1 loss is initialized to weighted median (50th percentile, in block 1)
+        ("regression_l1", 0.5),
+        # 0 < alpha < 1/3, falls in block 2
+        ("quantile", 0.2),
+        # 1/3 < alpha < 2/3, falls in block 1
+        ("quantile", 0.4),
+        # 2/3 < alpha < 1, falls in block 0
+        ("quantile", 0.8),
+    ],
+)
+def test_weighted_init_score_multi_block(objective, alpha):
+    # 3 * GLOBAL_PREFIX_SUM_BLOCK_SIZE (1024) forces cross-block offset reduction
+    n = 3072
+
+    # Constant feature prevents splits so prediction isolates BoostFromScore.
+    X = np.zeros((n, 1), dtype=np.float32)
+    y = np.arange(n, dtype=np.float32)
+
+    # Here we want constant weights to make the math easy, but
+    # LightGBM treats a weight vector of all 1s as "no weights" and skips weighted codepaths.
+    w = np.full(n, 2.0, dtype=np.float32)
+    params = {
+        "num_leaves": 2,
+        "objective": objective,
+        "verbose": -1,
+    }
+    if objective == "quantile":
+        params["alpha"] = alpha
+    dtrain = lgb.Dataset(X, label=y, weight=w)
+    gbm = lgb.train(params, dtrain, num_boost_round=1)
+    pred = gbm.predict(X[:1])[0]
+    expected = alpha * n
+    assert pred == pytest.approx(expected, abs=1.5), f"{objective} (alpha={alpha}): got {pred}, expected ~{expected}"
 
 
 def test_missing_value_handle():
@@ -1289,6 +1342,49 @@ def test_continue_train_dart():
     assert evals_result["valid_0"]["l1"][-1] == pytest.approx(ret)
 
 
+@pytest.mark.parametrize("task", ["regression", "multiclass"])
+@pytest.mark.parametrize("init_source", ["booster", "file"])
+def test_continue_train_early_stopping(tmp_path, task, init_source):
+    params = {
+        "metric": "None",
+        "min_data_in_leaf": 5,
+        "objective": task,
+        "verbose": -1,
+    }
+    if task == "regression":
+        X, y = make_synthetic_regression(n_samples=1_000)
+    else:
+        X, y = make_classification(n_samples=1_000, n_classes=3, n_informative=3, random_state=42)
+        params["num_class"] = 3
+
+    X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.1, random_state=42)
+    dtrain = lgb.Dataset(X_train, label=y_train, free_raw_data=False)
+    dvalid = lgb.Dataset(X_test, label=y_test, free_raw_data=False)
+
+    init_rounds = 5
+    init_gbm = lgb.train(params, dtrain, num_boost_round=init_rounds)
+    if init_source == "file":
+        model_path = tmp_path / "init.model"
+        init_gbm.save_model(model_path)
+        init_gbm = model_path
+
+    # The constant metric makes the first new CV round the best one.
+    gbm = lgb.train(
+        params,
+        train_set=dtrain,
+        num_boost_round=10,
+        feval=constant_metric,
+        valid_sets=[dvalid],
+        init_model=init_gbm,
+        callbacks=[lgb.early_stopping(stopping_rounds=2, verbose=False)],
+    )
+
+    expected_best_iteration = init_rounds + 1
+    assert gbm.best_iteration == expected_best_iteration
+    assert gbm.current_iteration() == expected_best_iteration
+    np.testing.assert_allclose(gbm.predict(X_test), gbm.predict(X_test, num_iteration=expected_best_iteration))
+
+
 def test_continue_train_multiclass():
     X, y = load_iris(return_X_y=True)
     X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.1, random_state=42)
@@ -1310,6 +1406,7 @@ def test_continue_train_multiclass():
     assert evals_result["valid_0"]["multi_logloss"][-1] == pytest.approx(ret)
 
 
+@pytest.mark.filterwarnings("ignore:The groups parameter is ignored by TimeSeriesSplit:UserWarning")
 def test_cv():
     X_train, y_train = make_synthetic_regression()
     params = {"verbose": -1}
@@ -1401,15 +1498,19 @@ def test_cv_works_with_init_model(tmp_path):
     # init_model from an in-memory Booster
     cv_res = lgb.cv(train_set=lgb_train, init_model=bst, **cv_kwargs)
     cv_bst_w_in_mem_init_model = cv_res["cvbooster"]
+    assert cv_bst_w_in_mem_init_model.best_iteration == -1
     assert cv_bst_w_in_mem_init_model.current_iteration() == [num_train_rounds + num_cv_rounds] * 3
     for booster in cv_bst_w_in_mem_init_model.boosters:
+        assert booster.best_iteration == -1
         np.testing.assert_allclose(preds_raw, booster.predict(X, raw_score=True, num_iteration=num_train_rounds))
 
     # init_model from a text file
     cv_res = lgb.cv(train_set=lgb_train, init_model=model_path_txt, **cv_kwargs)
     cv_bst_w_file_init_model = cv_res["cvbooster"]
+    assert cv_bst_w_file_init_model.best_iteration == -1
     assert cv_bst_w_file_init_model.current_iteration() == [num_train_rounds + num_cv_rounds] * 3
     for booster in cv_bst_w_file_init_model.boosters:
+        assert booster.best_iteration == -1
         np.testing.assert_allclose(preds_raw, booster.predict(X, raw_score=True, num_iteration=num_train_rounds))
 
     # predictions should be identical
@@ -1417,6 +1518,49 @@ def test_cv_works_with_init_model(tmp_path):
         np.testing.assert_allclose(
             cv_bst_w_in_mem_init_model.boosters[i].predict(X), cv_bst_w_file_init_model.boosters[i].predict(X)
         )
+
+
+@pytest.mark.parametrize("task", ["regression", "multiclass"])
+@pytest.mark.parametrize("init_source", ["booster", "file"])
+def test_cv_init_model_with_early_stopping(tmp_path, task, init_source):
+    params = {"objective": task, "verbose": -1, "min_data_in_leaf": 5}
+    if task == "regression":
+        X, y = make_synthetic_regression()
+    else:
+        X, y = make_classification(n_classes=3, n_informative=3, random_state=42)
+        params["num_class"] = 3
+
+    init_rounds = 5
+    init_model = lgb.train(params, lgb.Dataset(X, y), num_boost_round=init_rounds)
+    if init_source == "file":
+        model_path = tmp_path / "init.model"
+        init_model.save_model(model_path)
+        init_model = model_path
+
+    # The constant metric makes the first new CV round the best one.
+    cv_res = lgb.cv(
+        params,
+        lgb.Dataset(X, y),
+        num_boost_round=10,
+        nfold=3,
+        stratified=task == "multiclass",
+        metrics="None",
+        feval=constant_metric,
+        init_model=init_model,
+        callbacks=[lgb.early_stopping(stopping_rounds=2, verbose=False)],
+        return_cvbooster=True,
+    )
+
+    cvbooster = cv_res["cvbooster"]
+    expected_best_iteration = init_rounds + 1
+    assert cvbooster.best_iteration == expected_best_iteration
+    assert len(cv_res["valid error-mean"]) == len(cv_res["valid error-stdv"]) == 1
+    for booster in cvbooster.boosters:
+        assert booster.best_iteration == expected_best_iteration
+        np.testing.assert_allclose(booster.predict(X), booster.predict(X, num_iteration=expected_best_iteration))
+
+    loaded_cvbooster = lgb.CVBooster().model_from_string(cvbooster.model_to_string())
+    assert loaded_cvbooster.current_iteration() == [expected_best_iteration] * 3
 
 
 def test_cvbooster():
@@ -1597,7 +1741,8 @@ def test_parameters_are_loaded_from_model_file(tmp_path, capsys, rng):
         model_contents = f.readlines()
     params_start = model_contents.index("parameters:\n")
     model_contents.insert(params_start + 1, "[max_conflict_rate: 0]\n")
-    with model_file.open("wt") as f:
+    # newline="\n" avoids Windows converting to "\r\n", which would make 'tree_sizes' wrong
+    with model_file.open("wt", newline="\n") as f:
         f.writelines(model_contents)
     bst = lgb.Booster(model_file=model_file)
     expected_msg = "[LightGBM] [Warning] Ignoring unrecognized parameter 'max_conflict_rate' found in model string."
@@ -1961,6 +2106,27 @@ def test_pandas_categorical(rng_fixed_seed, tmp_path):
     assert gbm7.pandas_categorical == cat_values
 
 
+@pytest.mark.parametrize("sparse_matrix_class", [bsr_matrix, coo_matrix, dok_matrix, lil_matrix])
+def test_predict_converts_sparse_formats_other_than_csr_and_csc(sparse_matrix_class, rng):
+    X = rng.uniform(size=(100, 5))
+    y = rng.uniform(size=100)
+    bst = lgb.train(
+        params={
+            "min_data_in_bin": 1,
+            "min_data_in_leaf": 1,
+            "objective": "regression",
+            "verbose": -1,
+        },
+        train_set=lgb.Dataset(X, label=y),
+        num_boost_round=3,
+    )
+    assert bst.num_trees() == 3, f"Expected a meaningful model, got one with only {bst.num_trees()} trees"
+    expected = bst.predict(csr_matrix(X))
+    with pytest.warns(UserWarning, match=r"Converting data to scipy sparse matrix\."):
+        preds = bst.predict(sparse_matrix_class(X))
+    np.testing.assert_allclose(preds, expected)
+
+
 def test_pandas_sparse(rng):
     pd = pytest.importorskip("pandas")
     X = pd.DataFrame(
@@ -2302,7 +2468,8 @@ def test_sliced_data(rng):
     origin_pred = train_and_get_predictions(features, labels)
     stacked_labels = np.column_stack((labels, np.ones(num_samples, dtype=np.float32)))
     sliced_labels = stacked_labels[:, 0]
-    sliced_pred = train_and_get_predictions(features, sliced_labels)
+    with pytest.warns(UserWarning, match=r"Usage of np.ndarray subset \(sliced data\) is not recommended"):
+        sliced_pred = train_and_get_predictions(features, sliced_labels)
     np.testing.assert_allclose(origin_pred, sliced_pred)
     # append some columns
     stacked_features = np.column_stack((np.ones(num_samples, dtype=np.float32), features))
@@ -2317,13 +2484,15 @@ def test_sliced_data(rng):
     # test sliced 2d matrix
     sliced_features = stacked_features[2:102, 2:7]
     assert np.all(sliced_features == features)
-    sliced_pred = train_and_get_predictions(sliced_features, sliced_labels)
+    with pytest.warns(UserWarning, match=r"Usage of np.ndarray subset \(sliced data\) is not recommended"):
+        sliced_pred = train_and_get_predictions(sliced_features, sliced_labels)
     np.testing.assert_allclose(origin_pred, sliced_pred)
     # test sliced CSR
     stacked_csr = csr_matrix(stacked_features)
     sliced_csr = stacked_csr[2:102, 2:7]
     assert np.all(sliced_csr == features)
-    sliced_pred = train_and_get_predictions(sliced_csr, sliced_labels)
+    with pytest.warns(UserWarning, match=r"Usage of np.ndarray subset \(sliced data\) is not recommended"):
+        sliced_pred = train_and_get_predictions(sliced_csr, sliced_labels)
     np.testing.assert_allclose(origin_pred, sliced_pred)
 
 
@@ -2346,9 +2515,11 @@ def test_init_with_subset(tmp_path, rng):
     lgb_train_from_file = lgb.Dataset(lgb_train_data, free_raw_data=False)
     subset_data_3 = lgb_train_from_file.subset(subset_index_1)
     subset_data_4 = lgb_train_from_file.subset(subset_index_2)
-    init_gbm_2 = lgb.train(params=params, train_set=subset_data_3, num_boost_round=10, keep_training_booster=True)
-    with np.testing.assert_raises_regex(lgb.basic.LightGBMError, "Unknown format of training data"):
-        lgb.train(params=params, train_set=subset_data_4, num_boost_round=10, init_model=init_gbm_2)
+    with pytest.warns(UserWarning, match=r"Cannot subset str type of raw data\.\nReturning original raw data"):
+        init_gbm_2 = lgb.train(params=params, train_set=subset_data_3, num_boost_round=10, keep_training_booster=True)
+    with pytest.warns(UserWarning, match=r"Cannot subset str type of raw data\.\nReturning original raw data"):
+        with np.testing.assert_raises_regex(lgb.basic.LightGBMError, "Unknown format of training data"):
+            lgb.train(params=params, train_set=subset_data_4, num_boost_round=10, init_model=init_gbm_2)
     assert lgb_train_from_file.get_data() == lgb_train_data
     assert subset_data_3.get_data() == lgb_train_data
     assert subset_data_4.get_data() == lgb_train_data
@@ -3767,14 +3938,23 @@ def test_dataset_update_params(rng):
     y = rng.uniform(size=(100,))
 
     # decreasing without freeing raw data is allowed
-    lgb_data = lgb.Dataset(X, y, params=default_params, free_raw_data=False).construct()
+    with pytest.warns(
+        UserWarning, match=r"categorical_feature keyword has been found in `params` and will be ignored\."
+    ):
+        lgb_data = lgb.Dataset(X, y, params=default_params, free_raw_data=False).construct()
     default_params["min_data_in_leaf"] -= 1
-    lgb.train(default_params, lgb_data, num_boost_round=3)
+    with pytest.warns(
+        UserWarning, match=r"categorical_feature keyword has been found in `params` and will be ignored\."
+    ):
+        lgb.train(default_params, lgb_data, num_boost_round=3)
 
     # decreasing before lazy init is allowed
     lgb_data = lgb.Dataset(X, y, params=default_params)
     default_params["min_data_in_leaf"] -= 1
-    lgb.train(default_params, lgb_data, num_boost_round=3)
+    with pytest.warns(
+        UserWarning, match=r"categorical_feature keyword has been found in `params` and will be ignored\."
+    ):
+        lgb.train(default_params, lgb_data, num_boost_round=3)
 
     # increasing is allowed
     default_params["min_data_in_leaf"] += 2
@@ -3782,14 +3962,20 @@ def test_dataset_update_params(rng):
 
     # decreasing with disabled filter is allowed
     default_params["feature_pre_filter"] = False
-    lgb_data = lgb.Dataset(X, y, params=default_params).construct()
+    with pytest.warns(
+        UserWarning, match=r"categorical_feature keyword has been found in `params` and will be ignored\."
+    ):
+        lgb_data = lgb.Dataset(X, y, params=default_params).construct()
     default_params["min_data_in_leaf"] -= 4
     lgb.train(default_params, lgb_data, num_boost_round=3)
 
     # decreasing with enabled filter is disallowed;
     # also changes of other params are disallowed
     default_params["feature_pre_filter"] = True
-    lgb_data = lgb.Dataset(X, y, params=default_params).construct()
+    with pytest.warns(
+        UserWarning, match=r"categorical_feature keyword has been found in `params` and will be ignored\."
+    ):
+        lgb_data = lgb.Dataset(X, y, params=default_params).construct()
     for key, value in unchangeable_params.items():
         new_params = default_params.copy()
         new_params[key] = value
@@ -3813,7 +3999,8 @@ def test_dataset_params_with_reference(rng):
     X_val = rng.uniform(size=(100, 2))
     y_val = rng.uniform(size=(100,))
     lgb_train = lgb.Dataset(X, y, params=default_params, free_raw_data=False).construct()
-    lgb_val = lgb.Dataset(X_val, y_val, reference=lgb_train, free_raw_data=False).construct()
+    with pytest.warns(UserWarning, match=r"Overriding the parameters from Reference Dataset\."):
+        lgb_val = lgb.Dataset(X_val, y_val, reference=lgb_train, free_raw_data=False).construct()
     assert lgb_train.get_params() == default_params
     assert lgb_val.get_params() == default_params
     lgb.train(default_params, lgb_train, valid_sets=[lgb_val])
@@ -5032,17 +5219,26 @@ def test_train_only_raises_num_rounds_warning_when_expected(capsys):
     assert_silent(capsys)
 
 
-def test_validate_features():
-    pd = pytest.importorskip("pandas")
+def _make_frame(backend, columns):
+    if backend == "pandas":
+        return pytest.importorskip("pandas").DataFrame(columns)
+    if backend == "polars":
+        return pytest.importorskip("polars").DataFrame(columns)
+    return pytest.importorskip("pyarrow").table(columns)
+
+
+@pytest.mark.parametrize("backend", ["pandas", "polars", "pyarrow"])
+def test_validate_features(backend):
     X, y = make_synthetic_regression()
     features = ["x1", "x2", "x3", "x4"]
-    df = pd.DataFrame(X, columns=features)
+    columns = {name: X[:, i] for i, name in enumerate(features)}
+    df = _make_frame(backend, columns)
     ds = lgb.Dataset(df, y)
     bst = lgb.train({"num_leaves": 15, "verbose": -1}, ds, num_boost_round=10)
     assert bst.feature_name() == features
 
     # try to predict with a different feature
-    df2 = df.rename(columns={"x3": "z"})
+    df2 = _make_frame(backend, {("z" if name == "x3" else name): col for name, col in columns.items()})
     with pytest.raises(lgb.basic.LightGBMError, match="Expected 'x3' at position 2 but found 'z'"):
         bst.predict(df2, validate_features=True)
 
@@ -5055,6 +5251,14 @@ def test_validate_features():
 
     # check that disabling the check doesn't raise the error
     bst.refit(df2, y, validate_features=False)
+
+    # try to predict with the same features in a different order
+    df3 = _make_frame(backend, {name: columns[name] for name in ["x2", "x1", "x3", "x4"]})
+    with pytest.raises(lgb.basic.LightGBMError, match="Expected 'x1' at position 0 but found 'x2'"):
+        bst.predict(df3, validate_features=True)
+
+    # check that disabling the check doesn't raise the error
+    bst.predict(df3, validate_features=False)
 
 
 def test_train_and_cv_raise_informative_error_for_train_set_of_wrong_type():
