@@ -207,6 +207,8 @@ ignore = [
     "UP006",
     # (pyupgrade) use `X | Y` instead of `Union[X, Y]` for type annotations
     "UP007",
+    # (pyupgrade) unnecessary mode argument
+    "UP015",
     # (pyupgrade) import is deprecated
     "UP035",
     # (pyupgrade) use `X | None` instead of `Optional[X]` for type annotations
