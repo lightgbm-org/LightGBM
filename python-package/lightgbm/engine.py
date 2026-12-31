@@ -67,12 +67,19 @@ def _choose_num_iterations(*, num_boost_round_kwarg: int, params: Dict[str, Any]
     This function handles that choice, and issuing helpful warnings in the cases where the
     result might be surprising.
 
+    Parameters
+    ----------
+    num_boost_round_kwarg : int
+        Value of the ``num_boost_round`` keyword argument from ``cv()`` or ``train()``.
+    params : dict
+        Parameters.
+
     Returns
     -------
     params : dict
         Parameters, with ``"num_iterations"`` set to the preferred value and all other
         aliases of ``num_iterations`` removed.
-    """
+    """  # noqa: DOC105
     num_iteration_configs_provided = {
         alias: params[alias] for alias in _ConfigAliases.get("num_iterations") if alias in params
     }
@@ -110,7 +117,7 @@ def train(
     train_set: Dataset,
     num_boost_round: int = 100,
     valid_sets: Optional[List[Dataset]] = None,
-    valid_names: Optional[List[str]] = None,
+    valid_names: Optional[Union[str, List[str]]] = None,
     feval: Optional[Union[_LGBM_CustomMetricFunction, List[_LGBM_CustomMetricFunction]]] = None,
     init_model: Optional[Union[str, Path, Booster]] = None,
     keep_training_booster: bool = False,
@@ -129,7 +136,7 @@ def train(
         Number of boosting iterations.
     valid_sets : list of Dataset, or None, optional (default=None)
         List of data to be evaluated on during training.
-    valid_names : list of str, or None, optional (default=None)
+    valid_names : str, list of str, or None, optional (default=None)
         Names of ``valid_sets``.
     feval : callable, list of callable, or None, optional (default=None)
         Customized evaluation function.
@@ -155,12 +162,21 @@ def train(
     init_model : str, pathlib.Path, Booster or None, optional (default=None)
         Filename of LightGBM model or Booster instance used for continue training.
     keep_training_booster : bool, optional (default=False)
-        Whether the returned Booster will be used to keep training.
-        If False, the returned value will be converted into _InnerPredictor before returning.
-        This means you won't be able to use ``eval``, ``eval_train`` or ``eval_valid`` methods of the returned Booster.
-        When your model is very large and cause the memory error,
-        you can try to set this param to ``True`` to avoid the model conversion performed during the internal call of ``model_to_string``.
-        You can still use _InnerPredictor as ``init_model`` for future continue training.
+        Whether the returned Booster will be used to continue training in the same process.
+        If False, the returned Booster will not hold references to the training data or validation sets.
+        It can still be used to make predictions, and it can be passed as ``init_model`` to a new
+        ``train()`` call to continue training, but methods like ``update()``, ``eval_valid()``, etc.
+        may fail or return empty results.
+        Set this to ``True`` if you intend to continue training within the same process.
+
+        .. note::
+
+            Setting ``keep_training_booster=True`` should reduce the runtime for ``train()`` calls,
+            by avoiding a serialization-deserialization round trip where the ``Booster`` is written out
+            to a string.
+
+            It may also reduce peak memory usage for the same reason, if the model is very large.
+
     callbacks : list of callable, or None, optional (default=None)
         List of callback functions that are applied at each iteration.
         See Callbacks in Python API for more information.
@@ -190,7 +206,7 @@ def train(
     -------
     booster : Booster
         The trained Booster model.
-    """
+    """  # noqa: DOC105
     if not isinstance(train_set, Dataset):
         raise TypeError(f"train() only accepts Dataset object, train_set has type '{type(train_set).__name__}'.")
 
@@ -200,6 +216,15 @@ def train(
                 raise TypeError(
                     "Every item in valid_sets must be a Dataset object. "
                     f"Item {i} has type '{type(valid_item).__name__}'."
+                )
+
+    if isinstance(valid_names, str):
+        valid_names = [valid_names]
+    if valid_names is not None:
+        for i, valid_name in enumerate(valid_names):
+            if not isinstance(valid_name, str):
+                raise TypeError(
+                    f"Every item in valid_names must be a string. Item {i} has type '{type(valid_name).__name__}'."
                 )
 
     # create predictor first
@@ -249,8 +274,6 @@ def train(
     if valid_sets is not None:
         if isinstance(valid_sets, Dataset):
             valid_sets = [valid_sets]
-        if isinstance(valid_names, str):
-            valid_names = [valid_names]
         for i, valid_data in enumerate(valid_sets):
             # reduce cost for prediction training data
             if valid_data is train_set:
@@ -305,7 +328,8 @@ def train(
     booster.best_iteration = 0
 
     # start training
-    for i in range(init_iteration, init_iteration + num_boost_round):
+    end_iteration = init_iteration + num_boost_round
+    for i in range(init_iteration, end_iteration):
         for cb in callbacks_before_iter:
             cb(
                 callback.CallbackEnv(
@@ -313,7 +337,7 @@ def train(
                     params=params,
                     iteration=i,
                     begin_iteration=init_iteration,
-                    end_iteration=init_iteration + num_boost_round,
+                    end_iteration=end_iteration,
                     evaluation_result_list=None,
                 )
             )
@@ -334,7 +358,7 @@ def train(
                         params=params,
                         iteration=i,
                         begin_iteration=init_iteration,
-                        end_iteration=init_iteration + num_boost_round,
+                        end_iteration=end_iteration,
                         evaluation_result_list=evaluation_result_list,
                     )
                 )
@@ -368,7 +392,10 @@ class CVBooster:
         The list of underlying fitted models.
     best_iteration : int
         The best iteration of fitted model.
-    """
+    """  # noqa: DOC605
+
+    boosters: list[Booster]
+    best_iteration: int
 
     def __init__(
         self,
@@ -380,7 +407,7 @@ class CVBooster:
         ----------
         model_file : str, pathlib.Path or None, optional (default=None)
             Path to the CVBooster model file.
-        """
+        """  # noqa: DOC105
         self.boosters: List[Booster] = []
         self.best_iteration = -1
 
@@ -471,7 +498,7 @@ class CVBooster:
         -------
         str_repr : str
             JSON string representation of CVBooster.
-        """
+        """  # noqa: DOC105
         return json.dumps(
             self._to_dict(num_iteration=num_iteration, start_iteration=start_iteration, importance_type=importance_type)
         )
@@ -504,7 +531,7 @@ class CVBooster:
         -------
         self : CVBooster
             Returns self.
-        """
+        """  # noqa: DOC105
         with open(filename, "w") as file:
             json.dump(
                 self._to_dict(
@@ -744,7 +771,7 @@ def cv(
         {'train metric1-mean': [values], 'valid metric1-mean': [values],
         'train metric2-mean': [values], 'valid metric2-mean': [values],
         ...}.
-    """
+    """  # noqa: DOC105
     if not isinstance(train_set, Dataset):
         raise TypeError(f"cv() only accepts Dataset object, train_set has type '{type(train_set).__name__}'.")
 
@@ -786,6 +813,11 @@ def cv(
         )
     else:
         predictor = None
+
+    if predictor is not None:
+        init_iteration = predictor.current_iteration()
+    else:
+        init_iteration = 0
 
     if metrics is not None:
         for metric_alias in _ConfigAliases.get("metric"):
@@ -835,15 +867,16 @@ def cv(
     callbacks_before_iter = sorted(callbacks_before_iter_set, key=attrgetter("order"))
     callbacks_after_iter = sorted(callbacks_after_iter_set, key=attrgetter("order"))
 
-    for i in range(num_boost_round):
+    end_iteration = init_iteration + num_boost_round
+    for i in range(init_iteration, end_iteration):
         for cb in callbacks_before_iter:
             cb(
                 callback.CallbackEnv(
                     model=cvbooster,
                     params=params,
                     iteration=i,
-                    begin_iteration=0,
-                    end_iteration=num_boost_round,
+                    begin_iteration=init_iteration,
+                    end_iteration=end_iteration,
                     evaluation_result_list=None,
                 )
             )
@@ -859,8 +892,8 @@ def cv(
                         model=cvbooster,
                         params=params,
                         iteration=i,
-                        begin_iteration=0,
-                        end_iteration=num_boost_round,
+                        begin_iteration=init_iteration,
+                        end_iteration=end_iteration,
                         evaluation_result_list=evaluation_result_list,
                     )
                 )
@@ -868,8 +901,9 @@ def cv(
             cvbooster.best_iteration = earlyStopException.best_iteration + 1
             for bst in cvbooster.boosters:
                 bst.best_iteration = cvbooster.best_iteration
+            num_best_cv_rounds = max(0, cvbooster.best_iteration - init_iteration)
             for k in results:
-                results[k] = results[k][: cvbooster.best_iteration]
+                results[k] = results[k][:num_best_cv_rounds]
             break
 
     if return_cvbooster:

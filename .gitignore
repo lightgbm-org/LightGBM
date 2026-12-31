@@ -348,6 +348,7 @@ instance/
 .scrapy
 
 # Sphinx documentation
+docs/CONTRIBUTING.md
 docs/_build/
 docs/pythonapi/
 *.flag
@@ -386,6 +387,7 @@ ENV/
 lightgbm.model
 
 # saved or dumped model/data
+LightGBM_model.txt
 *.model
 *.pkl
 *.bin

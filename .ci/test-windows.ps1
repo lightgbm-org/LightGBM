@@ -72,11 +72,12 @@ if ($env:TASK -eq "swig") {
 if (-not $UseConda) {
     python -m pip install `
         --only-binary=:all: `
+        --requirement "$env:BUILD_SOURCESDIRECTORY/.ci/pip-envs/requirements-test.txt" `
         --requirement "$env:BUILD_SOURCESDIRECTORY/.ci/pip-envs/requirements-windows-arm64.txt" `
         --upgrade ; Assert-Output $?
-} elseif ($env:PYTHON_VERSION -eq "3.10") {
+} elseif ($env:PYTHON_VERSION -eq "3.11") {
     # 'pixi' is used for end-of-life Python versions
-    $activation = ((& pixi shell-hook --locked -e py310 --shell powershell) -join "`n")
+    $activation = ((& pixi shell-hook --locked -e py311 --shell powershell) -join "`n")
     Invoke-Expression $activation ; Assert-Output $?
 } else {
     # update conda env
@@ -160,7 +161,7 @@ if ($env:TASK -eq "regular") {
     sh ./.ci/check-python-dists.sh ./dist ; Assert-Output $?
     Set-Location dist; pip install --no-deps @(Get-ChildItem "*py3-none-$env:WHEEL_PLATFORM_TAG.whl") ; Assert-Output $?
     cp @(Get-ChildItem "*py3-none-$env:WHEEL_PLATFORM_TAG.whl") "$env:BUILD_ARTIFACTSTAGINGDIRECTORY"
-} elseif (($env:APPVEYOR -eq "true") -and ($env:TASK -eq "python")) {
+} elseif ($env:TASK -eq "python") {
     if ($env:COMPILER -eq "MINGW") {
         sh ./build-python.sh install --mingw ; Assert-Output $?
     } else {
@@ -168,7 +169,7 @@ if ($env:TASK -eq "regular") {
     }
 }
 
-if (($env:TASK -eq "sdist") -or (($env:APPVEYOR -eq "true") -and ($env:TASK -eq "python"))) {
+if (($env:TASK -eq "sdist") -or ($env:TASK -eq "python")) {
     # cannot test C API with "sdist" task
     $tests = "$env:BUILD_SOURCESDIRECTORY/tests/python_package_test"
 } else {
@@ -180,9 +181,11 @@ if ($env:TASK -eq "bdist") {
     $env:LIGHTGBM_TEST_DUAL_CPU_GPU = "0"
 }
 
-pytest -ra $tests ; Assert-Output $?
+python "$env:BUILD_SOURCESDIRECTORY/.ci/test-imports.py" ; Assert-Output $?
 
-if (($env:TASK -eq "regular") -or (($env:APPVEYOR -eq "true") -and ($env:TASK -eq "python"))) {
+pytest -ra --durations=25 --cov=lightgbm --cov-fail-under=70 $tests ; Assert-Output $?
+
+if (($env:TASK -eq "regular") -or ($env:TASK -eq "python")) {
     Set-Location "$env:BUILD_SOURCESDIRECTORY/examples/python-guide"
     @("import matplotlib", "matplotlib.use('Agg')") + (Get-Content "plot_example.py") | Set-Content "plot_example.py"
     # Prevent interactive window mode
@@ -193,7 +196,7 @@ if (($env:TASK -eq "regular") -or (($env:APPVEYOR -eq "true") -and ($env:TASK -e
 
     # install optional plotting libraries
     # (not necessary for pixi-managed environments, where they're just installed by default)
-    if ($env:PYTHON_VERSION -ne "3.10") {
+    if ($env:PYTHON_VERSION -ne "3.11") {
         conda install -q -y -n $env:CONDA_ENV "h5py>=3.10" "ipywidgets>=8.1.2" "notebook>=7.1.2"
     }
     # Run all examples

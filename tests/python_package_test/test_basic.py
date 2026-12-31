@@ -5,20 +5,29 @@ import re
 import signal
 import warnings
 from copy import deepcopy
+from importlib.util import find_spec
 from pathlib import Path
 
+import narwhals.stable.v2 as nw
 import numpy as np
 import pytest
 from scipy import sparse
-from sklearn.datasets import dump_svmlight_file, load_svmlight_file, make_blobs
-from sklearn.model_selection import train_test_split
 
 import lightgbm as lgb
 
-from .utils import BuildInfo, dummy_obj, load_breast_cancer, mse_obj, np_assert_array_equal
+from .utils import (
+    BuildInfo,
+    dummy_obj,
+    load_breast_cancer,
+    make_blobs,
+    mse_obj,
+    np_assert_array_equal,
+    train_test_split,
+)
 
 
 def test_basic(tmp_path):
+    sklearn = pytest.importorskip("sklearn")
     X_train, X_test, y_train, y_test = train_test_split(
         *load_breast_cancer(return_X_y=True), test_size=0.1, random_state=2
     )
@@ -60,12 +69,13 @@ def test_basic(tmp_path):
     bst.save_model(model_file)
     pred_from_matr = bst.predict(X_test)
     with open(tname, "w+b") as f:
-        dump_svmlight_file(X_test, y_test, f)
+        sklearn.datasets.dump_svmlight_file(X_test, y_test, f)
     pred_from_file = bst.predict(tname)
     np.testing.assert_allclose(pred_from_matr, pred_from_file)
 
     # check saved model persistence
-    bst = lgb.Booster(params, model_file=model_file)
+    with pytest.warns(UserWarning, match=r"^Ignoring params argument"):
+        bst = lgb.Booster(params, model_file=model_file)
     assert bst.feature_name() == feature_names
     pred_from_model_file = bst.predict(X_test)
     # we need to check the consistency of model file here, so test for exact equal
@@ -88,11 +98,117 @@ def test_basic(tmp_path):
         lgb.basic.LightGBMError, bad_shape_error_msg, bst.predict, sparse.csc_matrix(bad_X_test)
     )
     with open(tname, "w+b") as f:
-        dump_svmlight_file(bad_X_test, y_test, f)
+        sklearn.datasets.dump_svmlight_file(bad_X_test, y_test, f)
     np.testing.assert_raises_regex(lgb.basic.LightGBMError, bad_shape_error_msg, bst.predict, tname)
     with open(tname, "w+b") as f:
-        dump_svmlight_file(X_test, y_test, f, zero_based=False)
+        sklearn.datasets.dump_svmlight_file(X_test, y_test, f, zero_based=False)
     np.testing.assert_raises_regex(lgb.basic.LightGBMError, bad_shape_error_msg, bst.predict, tname)
+
+
+def test_reset_parameter_on_loaded_model(tmp_path):
+    X, y = load_breast_cancer(return_X_y=True)
+    bst = lgb.train(
+        {"objective": "binary", "learning_rate": 0.1, "num_threads": 1}, lgb.Dataset(X, label=y), num_boost_round=2
+    )
+    model_file = tmp_path / "model.txt"
+    bst.save_model(model_file)
+    loaded = lgb.Booster(model_file=model_file)
+    expected = loaded.predict(X)
+    assert loaded.params["learning_rate"] == 0.1
+    assert "some_unrecognized_param" not in loaded.params
+    assert loaded._get_loaded_param() == loaded.params
+    expected_params = loaded.params.copy()
+
+    for params in [{"some_unrecognized_param": 123456789}, {"learning_rate": 0.2}]:
+        loaded.reset_parameter(params)
+        expected_params.update(params)
+        assert loaded.params == expected_params
+
+        # Reload to read the current C++ configuration instead of the parameters saved at load time.
+        reloaded = lgb.Booster(model_str=loaded.model_to_string())
+        assert reloaded.params["learning_rate"] == expected_params["learning_rate"]
+        assert "some_unrecognized_param" not in reloaded.params
+        np_assert_array_equal(loaded.predict(X), expected, strict=True)
+
+
+@pytest.mark.parametrize(
+    ("fixture_name", "expected_num_iterations"),
+    [
+        pytest.param("model_filepath_binary_classification", 3, id="binary-classification"),
+        pytest.param("model_filepath_multiclass_classification", 3, id="multiclass-classification"),
+        pytest.param("model_filepath_regression", 3, id="regression"),
+        pytest.param("model_filepath_regression_stub", 1, id="stub"),
+    ],
+)
+def test_model_loading_minimally_works(fixture_name, expected_num_iterations, request):
+    model = request.getfixturevalue(fixture_name)
+
+    # from file
+    bst = lgb.Booster(model_file=model)
+    assert bst.num_trees() / bst.num_model_per_iteration() == expected_num_iterations
+
+    # from string
+    with open(model) as f:
+        bst = lgb.Booster(model_str=f.read())
+    assert bst.num_trees() / bst.num_model_per_iteration() == expected_num_iterations
+
+
+def test_model_loading_raises_informative_error_on_non_exist_file():
+    with pytest.raises(lgb.basic.LightGBMError, match="Could not open does-not-exist.txt"):
+        lgb.Booster(model_file="does-not-exist.txt")
+
+
+@pytest.mark.parametrize(
+    ("edit_function", "err_msg"),
+    [
+        pytest.param(
+            # 'Tree=-1' is 1 byte longer than 'Tree=0', so 'tree_sizes' is now wrong
+            lambda model_str: model_str.replace("Tree=0", "Tree=-1"),
+            "'tree_sizes' does not match the size of the trees in the model",
+            id="negative-tree-index",
+        ),
+        pytest.param(
+            # Same length as the original, so 'tree_sizes' stays correct and the per-tree check is reached.
+            lambda model_str: model_str.replace("Tree=1", "tree=1"),
+            "Model format error, expected a line beginning 'Tree=' here. Saw: tree=1",
+            id="malformed-tree-header",
+        ),
+        pytest.param(
+            lambda model_str: re.sub(r"^num_leaves=.*\n", "", model_str, flags=re.MULTILINE),
+            "'tree_sizes' does not match the size of the trees in the model",
+            id="missing-num_leaves-stale-tree_sizes",
+        ),
+        pytest.param(
+            lambda model_str: re.sub(r"^tree_sizes=.*$", lambda m: m.group(0) + "0000", model_str, flags=re.MULTILINE),
+            "'tree_sizes' describes more data than the model contains",
+            id="tree_sizes-too-large",
+        ),
+        pytest.param(
+            lambda model_str: re.sub(r"^(num_leaves|tree_sizes)=.*\n", "", model_str, flags=re.MULTILINE),
+            "Tree model should contain num_leaves field",
+            id="missing-num_leaves",
+        ),
+        pytest.param(
+            lambda model_str: re.sub(r"^num_class.*\n", "", model_str, flags=re.MULTILINE),
+            "Model file doesn't specify the number of classes",
+            id="missing-num_class",
+        ),
+    ],
+)
+def test_model_loading_raises_informative_error_on_malformed_file(
+    model_text_regression, tmp_path, edit_function, err_msg
+):
+    malformed_text = edit_function(model_text_regression)
+    assert malformed_text != model_text_regression, "edit did not change the model text"
+    model_file = tmp_path / "malformed-model.txt"
+    # newline="\n" avoids Windows converting to "\r\n", which would make 'tree_sizes' wrong
+    # ref: https://github.com/lightgbm-org/LightGBM/issues/5508
+    with model_file.open("wt", newline="\n") as f:
+        f.write(malformed_text)
+    with pytest.raises(lgb.basic.LightGBMError, match=err_msg):
+        lgb.Booster(model_file=model_file)
+    with pytest.raises(lgb.basic.LightGBMError, match=err_msg):
+        lgb.Booster(model_str=malformed_text)
 
 
 def test_booster_rollback_one_iter(rng):
@@ -316,8 +432,9 @@ def test_save_binary_raises_on_truncated_write(tmp_path, rng):
 
 
 def test_subset_group():
+    sklearn = pytest.importorskip("sklearn")
     rank_example_dir = Path(__file__).absolute().parents[2] / "examples" / "lambdarank"
-    X_train, y_train = load_svmlight_file(str(rank_example_dir / "rank.train"))
+    X_train, y_train = sklearn.datasets.load_svmlight_file(str(rank_example_dir / "rank.train"))
     q_train = np.loadtxt(str(rank_example_dir / "rank.train.query"))
     lgb_train = lgb.Dataset(X_train, y_train, group=q_train)
     assert len(lgb_train.get_group()) == 201
@@ -357,6 +474,13 @@ def test_add_features_throws_if_datasets_unconstructed(rng):
         d1.add_features_from(d2)
 
 
+def test_dump_text_raises_if_file_cannot_be_opened(tmp_path, rng):
+    ds = lgb.Dataset(rng.uniform(size=(10, 2)), label=rng.uniform(size=10)).construct()
+    bad_path = tmp_path / "directory_that_does_not_exist" / "dump.txt"
+    with pytest.raises(lgb.basic.LightGBMError, match="Could not open file"):
+        ds._dump_text(bad_path)
+
+
 def test_add_features_equal_data_on_alternating_used_unused(tmp_path, rng):
     X = rng.uniform(size=(100, 5))
     X[:, [1, 3]] = 0
@@ -364,7 +488,8 @@ def test_add_features_equal_data_on_alternating_used_unused(tmp_path, rng):
     for j in range(1, 5):
         d1 = lgb.Dataset(X[:, :j], feature_name=names[:j]).construct()
         d2 = lgb.Dataset(X[:, j:], feature_name=names[j:]).construct()
-        d1.add_features_from(d2)
+        with pytest.warns(UserWarning, match=r"^Cannot add features from |^Resetting categorical features\."):
+            d1.add_features_from(d2)
         d1name = tmp_path / "d1.txt"
         d1._dump_text(d1name)
         d = lgb.Dataset(X, feature_name=names).construct()
@@ -384,7 +509,8 @@ def test_add_features_same_booster_behaviour(tmp_path, rng):
     for j in range(1, 5):
         d1 = lgb.Dataset(X[:, :j], feature_name=names[:j]).construct()
         d2 = lgb.Dataset(X[:, j:], feature_name=names[j:]).construct()
-        d1.add_features_from(d2)
+        with pytest.warns(UserWarning, match=r"^Cannot add features from |^Resetting categorical features\."):
+            d1.add_features_from(d2)
         d = lgb.Dataset(X, feature_name=names).construct()
         y = rng.uniform(size=(100,))
         d1.set_label(y)
@@ -411,6 +537,9 @@ def test_add_features_from_different_sources(rng):
     n_col = 5
     X = rng.uniform(size=(n_row, n_col))
     xxs = [X, sparse.csr_matrix(X), pd.DataFrame(X)]
+    # converting between DataFrame libraries requires pyarrow
+    if find_spec("pyarrow") is not None:
+        xxs += [nw.from_numpy(X, backend=b).to_native() for b in ("pyarrow", "polars") if find_spec(b) is not None]
     names = [f"col_{i}" for i in range(n_col)]
     seq = _create_sequence_from_ndarray(X, 1, 30)
     seq_ds = lgb.Dataset(seq, feature_name=names, free_raw_data=False).construct()
@@ -418,17 +547,21 @@ def test_add_features_from_different_sources(rng):
         [X[: n_row // 2, :], X[n_row // 2 :, :]], feature_name=names, free_raw_data=False
     ).construct()
     immergeable_dds = [seq_ds, npy_list_ds]
+    categorical_warning = r"^Resetting categorical features\."
+    unavailable_data_warnings = f"^Cannot add features from |{categorical_warning}"
     for x_1 in xxs:
         # test that method works even with free_raw_data=True
         d1 = lgb.Dataset(x_1, feature_name=names, free_raw_data=True).construct()
         d2 = lgb.Dataset(x_1, feature_name=names, free_raw_data=True).construct()
-        d1.add_features_from(d2)
+        with pytest.warns(UserWarning, match=unavailable_data_warnings):
+            d1.add_features_from(d2)
         assert d1.data is None
 
         # test that method works but sets raw data to None in case of immergeable data types
         d1 = lgb.Dataset(x_1, feature_name=names, free_raw_data=False).construct()
         for d2 in immergeable_dds:
-            d1.add_features_from(d2)
+            with pytest.warns(UserWarning, match=unavailable_data_warnings):
+                d1.add_features_from(d2)
             assert d1.data is None
 
         # test that method works for different data types
@@ -437,11 +570,68 @@ def test_add_features_from_different_sources(rng):
         for idx, x_2 in enumerate(xxs, 2):
             original_type = type(d1.get_data())
             d2 = lgb.Dataset(x_2, feature_name=names, free_raw_data=False).construct()
-            d1.add_features_from(d2)
+            with pytest.warns(UserWarning, match=categorical_warning):
+                d1.add_features_from(d2)
             assert isinstance(d1.get_data(), original_type)
             assert d1.get_data().shape == (n_row, n_col * idx)
             res_feature_names += [f"D{idx}_{name}" for name in names]
             assert d1.feature_name == res_feature_names
+
+
+@pytest.mark.parametrize("backend", ["pandas", "pyarrow", "polars"])
+def test_add_features_from_dataframe(backend):
+    pytest.importorskip(backend)
+    # take `other` from another DataFrame library, which requires pyarrow
+    other_backend = "pyarrow" if backend == "pandas" else "pandas"
+    pytest.importorskip(other_backend)
+    pytest.importorskip("pyarrow")
+    data = nw.from_dict({"a": [1.0, 2.0, 3.0], "b": [4.0, 5.0, 6.0]}, backend=backend).to_native()
+    other_data = nw.from_dict(
+        {"a": [7, 8, 9], "c": [True, False, True]},
+        schema={"a": nw.Int32(), "c": nw.Boolean()},
+        backend=other_backend,
+    ).to_native()
+    if other_backend == "pandas":
+        # a non-default index must not be read as a column
+        other_data.index = [12, 10, 11]
+    ds = lgb.Dataset(data, feature_name=["x", "a"], free_raw_data=False).construct()
+    other = lgb.Dataset(other_data, free_raw_data=False).construct()
+
+    with pytest.warns(UserWarning, match=r"^Resetting categorical features\."):
+        ds.add_features_from(other)
+
+    result = ds.get_data()
+    assert isinstance(result, type(data))
+    result = nw.from_native(result)
+    assert result.columns == ds.feature_name == ["x", "a", "D2_a", "c"]
+    assert result.schema == {"x": nw.Float64(), "a": nw.Float64(), "D2_a": nw.Int32(), "c": nw.Boolean()}
+    assert result.to_dict(as_series=False) == {
+        "x": [1.0, 2.0, 3.0],
+        "a": [4.0, 5.0, 6.0],
+        "D2_a": [7, 8, 9],
+        "c": [True, False, True],
+    }
+
+
+@pytest.mark.parametrize("index", [[2, 0, 1], [10, 11, 12], [1, 1, 0]])
+@pytest.mark.parametrize("other_type", ["numpy", "scipy", "pandas"])
+def test_add_features_from_pandas_aligns_rows_by_position(index, other_type):
+    # https://github.com/lightgbm-org/LightGBM/issues/7594
+    pd = pytest.importorskip("pandas")
+    b = np.array([[4.0], [5.0], [6.0]])
+    other_data = {
+        "numpy": b,
+        "scipy": sparse.csr_matrix(b),
+        "pandas": pd.DataFrame(b, index=[7, 7, 5]),
+    }[other_type]
+    ds = lgb.Dataset(pd.DataFrame({"a": [1.0, 2.0, 3.0]}, index=index), free_raw_data=False).construct()
+    other = lgb.Dataset(other_data, feature_name=["b"], free_raw_data=False).construct()
+
+    with pytest.warns(UserWarning, match=r"^Resetting categorical features\."):
+        ds.add_features_from(other)
+
+    expected = pd.DataFrame({"a": [1.0, 2.0, 3.0], "b": [4.0, 5.0, 6.0]}, index=index)
+    pd.testing.assert_frame_equal(ds.get_data(), expected)
 
 
 def test_add_features_does_not_fail_if_initial_dataset_has_zero_informative_features(capsys, rng):
@@ -460,7 +650,8 @@ def test_add_features_does_not_fail_if_initial_dataset_has_zero_informative_feat
     dataset_b = lgb.Dataset(arr_b).construct()
 
     original_handle = dataset_a._handle.value
-    dataset_a.add_features_from(dataset_b)
+    with pytest.warns(UserWarning, match=r"^Cannot add features from |^Resetting categorical features\."):
+        dataset_a.add_features_from(dataset_b)
     assert dataset_a.num_feature() == 6
     assert dataset_a.num_data() == 100
     assert dataset_a._handle.value == original_handle
@@ -770,18 +961,12 @@ def test_list_to_1d_numpy(collection, dtype, rng):
     if collection.startswith("pd"):
         pd = pytest.importorskip("pandas")
         y = pd.Series(y)
-        if pd.api.types.is_object_dtype(y):
+        if pd.api.types.is_object_dtype(y) or pd.api.types.is_string_dtype(y):
+            ds = lgb.Dataset(np.zeros((len(y), 1)), params={"verbose": -1}).construct()
             with pytest.raises(
-                ValueError,
-                match=r"pandas dtypes must be int, float or bool\.\nFields with bad pandas dtypes: 0: object",
+                ValueError, match=r"label dtypes must be int, float or bool\.\nColumns with bad dtypes: 0: String"
             ):
-                lgb.basic._list_to_1d_numpy(data=y, dtype=np.float32, name=custom_name)
-            return
-        elif pd.api.types.is_string_dtype(y):
-            with pytest.raises(
-                ValueError, match=r"pandas dtypes must be int, float or bool\.\nFields with bad pandas dtypes: 0: str"
-            ):
-                lgb.basic._list_to_1d_numpy(data=y, dtype=np.float32, name=custom_name)
+                ds.set_label(y)
             return
 
     if isinstance(y, np.ndarray) and len(y.shape) == 2:
@@ -888,11 +1073,127 @@ def test_no_copy_when_single_float_dtype_dataframe(dtype, feature_name, rng):
     # a copy of the input numpy array by default
     # ref: https://github.com/pandas-dev/pandas/issues/58913
     df = pd.DataFrame(X, copy=False)
-    built_data = lgb.basic._data_from_pandas(
+    built_data = lgb.basic._data_from_narwhals(
         data=df, feature_name=feature_name, categorical_feature="auto", pandas_categorical=None
     )[0]
+    built_data = lgb.basic._pandas_df_to_numpy(built_data)
     assert built_data.dtype == dtype
     assert np.shares_memory(X, built_data)
+
+
+@pytest.mark.parametrize("feature_name", [["x1"], [42], "auto"])
+@pytest.mark.parametrize("categories", ["seen", "unseen"])
+def test_categorical_code_conversion_doesnt_modify_original_data(feature_name, categories, rng):
+    pd = pytest.importorskip("pandas")
+    X = rng.choice(a=["a", "b"], size=(100, 1))
+    column_name = "a" if feature_name == "auto" else feature_name[0]
+    df = pd.DataFrame(X.copy(), columns=[column_name], dtype="category")
+    if categories == "seen":
+        pandas_categorical = [["a", "b"]]
+    else:
+        pandas_categorical = [["a"]]
+    data = lgb.basic._data_from_narwhals(
+        data=df,
+        feature_name=feature_name,
+        categorical_feature="auto",
+        pandas_categorical=pandas_categorical,
+    )[0]
+    data = lgb.basic._pandas_df_to_numpy(data)
+    # check that the original data wasn't modified
+    np.testing.assert_equal(df[column_name], X[:, 0])
+    # check that the built data has the codes
+    if categories == "seen":
+        # if all categories were seen during training we just take the codes
+        codes = df[column_name].cat.codes
+    else:
+        # if we only saw 'a' during training we just replace its code
+        # and leave the rest as nan
+        a_code = df[column_name].cat.categories.get_loc("a")
+        codes = np.where(df[column_name] == "a", a_code, np.nan)
+    np.testing.assert_equal(codes, data[:, 0])
+
+
+@pytest.mark.parametrize(
+    ("num_categories", "is_pandas", "expected_dtype"),
+    [
+        (1, False, nw.UInt8),
+        (256, False, nw.UInt8),
+        (257, False, nw.UInt16),
+        (65_536, False, nw.UInt16),
+        (65_537, False, nw.UInt32),
+        (1, True, nw.Float32),
+        (2**24, True, nw.Float32),
+        (2**24 + 1, True, nw.Float64),
+    ],
+)
+def test_categorical_code_dtype(num_categories, is_pandas, expected_dtype):
+    assert lgb.basic._categorical_code_dtype(num_categories, is_pandas=is_pandas) == expected_dtype
+
+
+def test_pandas_categorical_json_serialization_works(rng):
+    # Some 'numpy' types aren't JSON-serializable by default, this checks
+    # that having them in pandas_categorical doesn't cause issues for JSON
+    # serialization of models.
+    pd = pytest.importorskip("pandas")
+    df = pd.DataFrame(
+        {
+            "np_float": pd.Categorical(np.array([1.1, 2.2, 3.3], dtype=np.float32)),
+            "np_bool": pd.Categorical(np.array([True, False, False], dtype=np.bool_)),
+            "np_int": pd.Categorical(np.array([1, 2, 3], dtype=np.int64)),
+        }
+    )
+
+    # Confirm that the array dtypes also become the category dtypes,
+    # with some allowance for precision differences in older pandas versions,
+    # like 'np._bool_' arrays being stored as "Object" dtype.
+    assert df["np_float"].dtype.categories.dtype in (np.float32, np.float64)
+    assert df["np_bool"].dtype.categories.dtype in (np.bool_, np.dtype("O"))
+    assert df["np_int"].dtype.categories.dtype == np.int64
+
+    dtrain = lgb.Dataset(
+        df,
+        label=rng.random((df.shape[0],)),
+        categorical_feature=["np_float", "np_bool", "np_int"],
+    )
+    dtrain.construct()
+
+    bst = lgb.train(
+        params={
+            "objective": "regression",
+        },
+        train_set=dtrain,
+        num_boost_round=2,
+    )
+
+    # JSON serialization works
+    json_data = bst.dump_model()
+    assert json_data["pandas_categorical"] == [
+        [float(np.float32(1.1)), float(np.float32(2.2)), float(np.float32(3.3))],
+        [False, True],
+        [1, 2, 3],
+    ]
+
+
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+@pytest.mark.parametrize("with_missing_values", [False, True])
+def test_dataframe_with_categorical_columns_keeps_float_dtype(dtype, with_missing_values, rng):
+    pd = pytest.importorskip("pandas")
+    X = rng.uniform(size=(10, 2)).astype(dtype)
+    df = pd.DataFrame(X, columns=["x1", "x2"])
+    df["cat"] = pd.Categorical(["a", "b", "c", "a", "b", "c", "a", "b", "c", "a"])
+    expected_codes = np.array([0, 1, 2, 0, 1, 2, 0, 1, 2, 0], dtype=dtype)
+    if with_missing_values:
+        df.loc[[1, 5], "cat"] = np.nan
+        expected_codes[[1, 5]] = np.nan
+    data, _, categorical_feature, _ = lgb.basic._data_from_narwhals(
+        data=df, feature_name="auto", categorical_feature="auto", pandas_categorical=None
+    )
+    built_data = lgb.basic._pandas_df_to_numpy(data)
+    # categorical columns (with or without missing values) must not upcast the whole matrix to float64
+    assert built_data.dtype == dtype
+    assert categorical_feature == ["cat"]
+    np.testing.assert_array_equal(built_data[:, :2], X)
+    np.testing.assert_array_equal(built_data[:, 2], expected_codes)
 
 
 @pytest.mark.parametrize("min_data_in_bin", [2, 10])
@@ -980,6 +1281,105 @@ def test_set_feature_name_updates_has_non_default_feature_names(rng):
     ds.set_feature_name(["a", "b", "c"])
     assert ds._has_non_default_feature_names is True
     assert ds.get_feature_name() == ["a", "b", "c"]
+
+
+@pytest.mark.parametrize(
+    ("feature_name", "duplicate_name"),
+    [
+        (["a", "a"], "a"),
+        (["_", " "], "_"),
+        (["a b", "a_b"], "a_b"),
+    ],
+)
+def test_construct_raises_informative_error_on_duplicate_feature_names(rng, feature_name, duplicate_name):
+    X = rng.uniform(size=(10, len(feature_name)))
+    expected_error = (
+        f"After preprocessing (including replacing whitespace with '_'), multiple features named '{duplicate_name}' "
+        "found in Dataset. Ensure that feature names are unique and do not contain whitespace."
+    )
+    with pytest.raises(lgb.basic.LightGBMError, match=f"^{re.escape(expected_error)}$"):
+        lgb.Dataset(X, feature_name=feature_name).construct()
+
+
+def _split_depths_by_feature(model_dict):
+    """Collect the depth (root = 1) of every split node in a ``dump_model()`` dict, keyed by feature name."""
+    feature_names = model_dict["feature_names"]
+    depths = {}
+    for tree_info in model_dict["tree_info"]:
+        stack = [(tree_info["tree_structure"], 1)]
+        while stack:
+            node, depth = stack.pop()
+            if "split_feature" not in node:
+                continue  # leaf
+            depths.setdefault(feature_names[node["split_feature"]], []).append(depth)
+            stack.append((node["left_child"], depth + 1))
+            stack.append((node["right_child"], depth + 1))
+    return depths
+
+
+def test_max_depth_is_enforced():
+    num_boost_round = 5
+    params = {
+        "objective": "binary",
+        "min_data": 10,
+        "min_data_per_group": 5,
+        "cat_smooth": 1,
+        "verbose": -1,
+        "num_threads": 1,
+        "gpu_use_dp": True,
+        "deterministic": True,
+        "seed": 2,
+    }
+    X, y = make_blobs(n_samples=1_000, n_features=2, centers=2, random_state=2)
+
+    # ensure categorical splits are tested too
+    quantile_edges = np.quantile(X[:, 1], np.linspace(0, 1, 101)[1:-1])
+    X[:, 1] = np.digitize(X[:, 1], quantile_edges)
+
+    bst = lgb.train(
+        params=params,
+        train_set=lgb.Dataset(
+            X,
+            label=y,
+            categorical_feature=[1],
+            params=params,
+        ),
+        num_boost_round=num_boost_round,
+    )
+    depths = _split_depths_by_feature(bst.dump_model())
+    assert set(depths) == {"Column_0", "Column_1"}, (
+        "Both the numerical and the categorical feature should be used for splits"
+    )
+
+    # The model should be deterministic based on the config above, so hard-code an exact value here.
+    # This condition failing might point to a breaking change.
+    observed_max_depth = max(max(d) for d in depths.values())
+    if BuildInfo.has_cuda:
+        expected_max_depth = 11
+    else:
+        expected_max_depth = 10
+    assert observed_max_depth == expected_max_depth, (
+        f"Unconstrained model did not have expected max depth (expected {expected_max_depth}, got {observed_max_depth})"
+    )
+
+    # set a lower value of max_depth
+    constrained_bst = lgb.train(
+        params={**params, "max_depth": 3},
+        train_set=lgb.Dataset(
+            X,
+            label=y,
+            categorical_feature=[1],
+            params=params,
+        ),
+        num_boost_round=num_boost_round,
+    )
+    constrained_depths = _split_depths_by_feature(constrained_bst.dump_model())
+
+    # collect max depth per feature, ensure they are all constrained by max_depth
+    max_split_depth_by_feature = {feature: max(d) for feature, d in constrained_depths.items()}
+    assert all(d <= 3 and d > 1 for d in max_split_depth_by_feature.values()), (
+        f"Trained model contains splits deeper than max_depth = 3 (by feature: {max_split_depth_by_feature})"
+    )
 
 
 # NOTE: this intentionally contains values where num_leaves <, ==, and > (max_depth^2)

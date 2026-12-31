@@ -7,6 +7,7 @@ pip install \
     --prefer-binary \
     --upgrade \
     -r ./.ci/pip-envs/requirements-latest.txt \
+    -r ./.ci/pip-envs/requirements-test.txt \
     dist/*.whl
 
 echo "installed package versions:"
@@ -14,5 +15,5 @@ pip freeze
 
 echo ""
 echo "running tests"
-pytest tests/c_api_test/
-pytest tests/python_package_test/
+pytest --durations=25 tests/c_api_test/
+pytest --durations=25 tests/python_package_test/

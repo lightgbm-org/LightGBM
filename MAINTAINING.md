@@ -17,10 +17,10 @@ And running inside one looks like:
 
 ```shell
 # interactive shell
-pixi shell -e py310
+pixi shell -e py311
 
 # run a task
-pixi run -e py310 python -c "import pandas; print(pandas.__version__)"
+pixi run -e py311 python -c "import pandas; print(pandas.__version__)"
 ```
 
 See https://pixi.prefix.dev/latest/ for more details.
@@ -60,12 +60,31 @@ gh workflow run \
   ci-images.yml
 ```
 
-
 ## Releasing
 
 ### Step 1: Put up a Release PR
 
-Create a pull request into `main` which prepares the source code for release.
+Create a release branch.
+
+```shell
+NEW_VERSION="4.8.0"
+git checkout -b "release/v${NEW_VERSION}"
+
+# update the version everywhere
+echo ${NEW_VERSION} > ./VERSION.txt
+./.ci/update-version.sh
+
+# update pkgdown mode
+sed -i.bak 's|^  mode: unreleased$|  mode: release|' ./R-package/pkgdown/_pkgdown.yml
+rm ./R-package/pkgdown/_pkgdown.yml.bak
+
+# commit and push
+git add --update
+git commit -m "release v${NEW_VERSION}"
+git push upstream "release/v${NEW_VERSION}"
+```
+
+Create a pull request into `main` with those changes.
 
 Copy the description and checklist from the previous release PR (for example: https://github.com/lightgbm-org/LightGBM/pull/6796).
 
