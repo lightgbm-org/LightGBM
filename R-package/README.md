@@ -156,8 +156,9 @@ export CXX=/usr/local/bin/g++-8 CC=/usr/local/bin/gcc-8
 After following the "preparation" steps above for your operating system, build and install the R-package with the following commands:
 
 ```sh
-git clone --recursive https://github.com/lightgbm-org/LightGBM
+git clone https://github.com/lightgbm-org/LightGBM
 cd LightGBM
+git submodule update --init
 Rscript build_r.R
 ```
 
@@ -323,7 +324,7 @@ For more information on this approach, see ["Writing R Extensions"](https://cran
 From the root of the repository, run the following.
 
 ```shell
-git submodule update --init --recursive
+git submodule update --init
 sh build-cran-package.sh
 ```
 
@@ -375,13 +376,6 @@ At build time, `configure` will be run and used to create a file `Makevars`, usi
     The version of `autoconf` used by this project is stored in `R-package/AUTOCONF_UBUNTU_VERSION`. To update that version, update that file and run the commands above. To see available versions, see https://packages.ubuntu.com/search?keywords=autoconf.
 
 3. Edit `src/Makevars.in`.
-
-Alternatively, GitHub Actions can re-generate this file for you.
-
-1. navigate to https://github.com/lightgbm-org/LightGBM/actions/workflows/r_configure.yml
-2. click "Run workflow" (drop-down)
-3. enter the branch from the pull request for the `pr-branch` input
-4. click "Run workflow" (button)
 
 **Configuring for Windows**
 

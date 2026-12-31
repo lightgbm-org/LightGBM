@@ -229,6 +229,9 @@ std::vector<std::vector<int>> FindGroups(
     int conflict_cnt = 0;
     for (auto fidx : second_round_features) {
       features_in_group.back().push_back(fidx);
+      if (fidx >= num_sample_col) {
+        continue;
+      }
       if (!is_multi_val) {
         const int rest_max_cnt = single_val_max_conflict_cnt - conflict_cnt;
         const auto cnt =
@@ -1248,6 +1251,9 @@ void Dataset::DumpTextFile(const char* text_filename) {
 #else
   file = fopen(text_filename, "wt");
 #endif
+  if (file == NULL) {
+    Log::Fatal("Could not open file %s for writing", text_filename);
+  }
   fprintf(file, "num_features: %d\n", num_features_);
   fprintf(file, "num_total_features: %d\n", num_total_features_);
   fprintf(file, "num_groups: %d\n", num_groups_);

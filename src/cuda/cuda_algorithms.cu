@@ -204,6 +204,9 @@ __global__ void GlobalInclusiveArgPrefixSumKernel(
   if (data_index < num_data) {
     out_values[data_index] = value;
   }
+  if (blockIdx.x == 0 && threadIdx.x == 0) {
+    block_buffer[0] = 0;
+  }
   if (threadIdx.x == blockDim.x - 1) {
     block_buffer[blockIdx.x + 1] = value;
   }
@@ -219,9 +222,10 @@ __global__ void GlobalInclusivePrefixSumReduceBlockKernel(T* block_buffer, data_
   for (data_size_t block_index = thread_start_block_index; block_index < thread_end_block_index; ++block_index) {
     thread_sum += block_buffer[block_index];
   }
-  ShufflePrefixSumExclusive<T>(thread_sum, shared_buffer);
+  T running_sum = ShufflePrefixSumExclusive<T>(thread_sum, shared_buffer);
   for (data_size_t block_index = thread_start_block_index; block_index < thread_end_block_index; ++block_index) {
-    block_buffer[block_index] += thread_sum;
+    running_sum += block_buffer[block_index];
+    block_buffer[block_index] = running_sum;
   }
 }
 

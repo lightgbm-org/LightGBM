@@ -15,12 +15,78 @@ permissions:
   contents: none
 
 jobs:
+  changes:
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+          sparse-checkout: |
+            .github/actions/
+            .github/ci-trigger-patterns/
+          sparse-checkout-cone-mode: false
+      - name: check if C++ CI jobs should run
+        id: cpp
+        uses: ./.github/actions/files-changed
+        with:
+          patterns-files: |
+            ./.github/ci-trigger-patterns/common.txt
+            ./.github/ci-trigger-patterns/cpp.txt
+          pr-number: ${{ github.event.pull_request.number }}
+      - name: check if Docker CI jobs should run
+        id: docker
+        uses: ./.github/actions/files-changed
+        with:
+          patterns-files: |
+            ./.github/ci-trigger-patterns/common.txt
+            ./.github/ci-trigger-patterns/docker.txt
+            ./.github/ci-trigger-patterns/python.txt
+            ./.github/ci-trigger-patterns/r.txt
+          pr-number: ${{ github.event.pull_request.number }}
+      - name: check if Python CI jobs should run
+        id: python
+        uses: ./.github/actions/files-changed
+        with:
+          patterns-files: |
+            ./.github/ci-trigger-patterns/common.txt
+            ./.github/ci-trigger-patterns/python.txt
+          pr-number: ${{ github.event.pull_request.number }}
+      - name: check if R CI jobs should run
+        id: r
+        uses: ./.github/actions/files-changed
+        with:
+          patterns-files: |
+            ./.github/ci-trigger-patterns/common.txt
+            ./.github/ci-trigger-patterns/r.txt
+          pr-number: ${{ github.event.pull_request.number }}
+      - name: check if SWIG CI jobs should run
+        id: swig
+        uses: ./.github/actions/files-changed
+        with:
+          patterns-files: |
+            ./.github/ci-trigger-patterns/common.txt
+            ./.github/ci-trigger-patterns/swig.txt
+          pr-number: ${{ github.event.pull_request.number }}
+    outputs:
+      run_cpp_jobs: ${{ steps.cpp.outputs.matched }}
+      run_docker_jobs: ${{ steps.docker.outputs.matched }}
+      run_python_jobs: ${{ steps.python.outputs.matched }}
+      run_r_jobs: ${{ steps.r.outputs.matched }}
+      run_swig_jobs: ${{ steps.swig.outputs.matched }}
   build:
     uses: ./.github/workflows/build.yml
     permissions:
       contents: write
   docker:
     uses: ./.github/workflows/docker.yml
+    needs: [changes]
+    if: needs.changes.outputs.run_docker_jobs == 'true'
     permissions:
       contents: read
       statuses: read
@@ -30,20 +96,28 @@ jobs:
       contents: read
   swig:
     uses: ./.github/workflows/swig.yml
+    needs: [changes]
+    if: needs.changes.outputs.run_swig_jobs == 'true'
     permissions:
       contents: write
       id-token: write
   test-cpp:
     uses: ./.github/workflows/cpp.yml
+    needs: [changes]
+    if: needs.changes.outputs.run_cpp_jobs == 'true'
     permissions:
       contents: write
   test-python:
     uses: ./.github/workflows/python_package.yml
+    needs: [changes]
+    if: needs.changes.outputs.run_python_jobs == 'true'
     permissions:
       contents: read
       id-token: write
   test-r:
     uses: ./.github/workflows/r_package.yml
+    needs: [changes]
+    if: needs.changes.outputs.run_r_jobs == 'true'
     permissions:
       contents: write
   all-required-pr-jobs:
@@ -51,6 +125,7 @@ jobs:
     runs-on: ubuntu-latest
     needs:
       - build
+      - changes
       - docker
       - static-analysis
       - swig
@@ -63,4 +138,10 @@ jobs:
       - name: Note that all tests succeeded
         uses: re-actors/alls-green@b5b5b37504aa4183270bd3d855c52a67f212be35  # v1.3.0
         with:
+          allowed-skips: >-
+            docker,
+            swig,
+            test-cpp,
+            test-python,
+            test-r
           jobs: ${{ toJSON(needs) }}

@@ -1589,7 +1589,7 @@ class DaskLGBMClassifier(LGBMClassifier, _DaskLGBMModel):
 
         validate_features : bool, optional (default=False)
             If True, ensure that the features used to predict match the ones used to train.
-            Used only if data is pandas DataFrame.
+            Used only if data is a DataFrame (pandas DataFrame, pyarrow Table or polars DataFrame).
         **kwargs
             Other parameters for the prediction.
 
@@ -1660,7 +1660,7 @@ class DaskLGBMClassifier(LGBMClassifier, _DaskLGBMModel):
 
         validate_features : bool, optional (default=False)
             If True, ensure that the features used to predict match the ones used to train.
-            Used only if data is pandas DataFrame.
+            Used only if data is a DataFrame (pandas DataFrame, pyarrow Table or polars DataFrame).
         **kwargs
             Other parameters for the prediction.
 
@@ -2070,7 +2070,7 @@ class DaskLGBMRegressor(LGBMRegressor, _DaskLGBMModel):
 
         validate_features : bool, optional (default=False)
             If True, ensure that the features used to predict match the ones used to train.
-            Used only if data is pandas DataFrame.
+            Used only if data is a DataFrame (pandas DataFrame, pyarrow Table or polars DataFrame).
         **kwargs
             Other parameters for the prediction.
 
@@ -2502,7 +2502,7 @@ class DaskLGBMRanker(LGBMRanker, _DaskLGBMModel):
 
         validate_features : bool, optional (default=False)
             If True, ensure that the features used to predict match the ones used to train.
-            Used only if data is pandas DataFrame.
+            Used only if data is a DataFrame (pandas DataFrame, pyarrow Table or polars DataFrame).
         **kwargs
             Other parameters for the prediction.
 
