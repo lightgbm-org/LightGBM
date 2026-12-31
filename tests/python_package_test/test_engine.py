@@ -789,7 +789,7 @@ def simulate_position_bias(file_dataset_in, file_query_in, file_dataset_out, bas
     # an instantiation of a cascade model where the user stops with probability 0.2 after observing each document
     pstop = 0.2
 
-    f_dataset_in = open(file_dataset_in, "r")
+    f_dataset_in = open(file_dataset_in)
     f_dataset_out = open(file_dataset_out, "w")
     random.seed(10)
     positions_all = []
@@ -1855,7 +1855,7 @@ def test_all_expected_params_are_written_out_to_model_text(tmp_path):
     model_txt_from_memory = gbm.model_to_string()
     model_file = tmp_path / "out.model"
     gbm.save_model(filename=model_file)
-    with open(model_file, "r") as f:
+    with open(model_file) as f:
         model_txt_from_file = f.read()
 
     assert model_txt_from_memory == model_txt_from_file
@@ -2010,7 +2010,7 @@ def test_all_expected_params_are_written_out_to_model_text(tmp_path):
     model_txt_from_memory = gbm_pkl.model_to_string()
     model_file = tmp_path / "out-pkl.model"
     gbm_pkl.save_model(filename=model_file)
-    with open(model_file, "r") as f:
+    with open(model_file) as f:
         model_txt_from_file = f.read()
 
     for param_str in all_param_entries:

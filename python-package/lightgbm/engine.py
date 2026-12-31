@@ -411,7 +411,7 @@ class CVBooster:
         self.best_iteration = -1
 
         if model_file is not None:
-            with open(model_file, "r") as file:
+            with open(model_file) as file:
                 self._from_dict(json.load(file))
 
     def _from_dict(self, models: Dict[str, Any]) -> None:

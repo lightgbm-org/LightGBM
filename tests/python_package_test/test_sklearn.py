@@ -2173,7 +2173,7 @@ def test_negative_n_jobs(tmp_path):
     # "use all but one thread" (formula: n_cpus + 1 + n_jobs)
     gbm = lgb.LGBMClassifier(n_estimators=2, verbose=-1, n_jobs=-2).fit(X, y)
     gbm.booster_.save_model(tmp_path / "model.txt")
-    with open(tmp_path / "model.txt", "r") as f:
+    with open(tmp_path / "model.txt") as f:
         model_txt = f.read()
     assert bool(re.search(rf"\[num_threads: {val_minus_two}\]", model_txt))
 
@@ -2183,7 +2183,7 @@ def test_default_n_jobs(tmp_path):
     X, y = load_breast_cancer(return_X_y=True)
     gbm = lgb.LGBMClassifier(n_estimators=2, verbose=-1, n_jobs=None).fit(X, y)
     gbm.booster_.save_model(tmp_path / "model.txt")
-    with open(tmp_path / "model.txt", "r") as f:
+    with open(tmp_path / "model.txt") as f:
         model_txt = f.read()
     assert bool(re.search(rf"\[num_threads: {n_cores}\]", model_txt))
 

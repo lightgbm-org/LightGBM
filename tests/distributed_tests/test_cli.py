@@ -87,7 +87,7 @@ class DistributedMockup:
         if i == max_tries:
             raise RuntimeError("Unable to find non-colliding ports.")
         self.listen_ports = list(ports)
-        with open(self.directory / "mlist.txt", "wt") as f:
+        with open(self.directory / "mlist.txt", "w") as f:
             for port in self.listen_ports:
                 f.write(f"127.0.0.1 {port}\n")
 
@@ -136,7 +136,7 @@ class DistributedMockup:
         self.predict_config = copy.deepcopy(self.default_predict_config)
         self.predict_config.update(predict_config)
         config_path = self.directory / "predict.conf"
-        with open(config_path, "wt") as file:
+        with open(config_path, "w") as file:
             _write_dict(self.predict_config, file)
         cmd = [self.executable, f"config={config_path}"]
         result = subprocess.run(cmd, check=True)
@@ -150,7 +150,7 @@ class DistributedMockup:
         Each worker gets a different port and piece of the data, the rest are the
         model parameters contained in `self.config`.
         """
-        with open(self.directory / f"train{i}.conf", "wt") as file:
+        with open(self.directory / f"train{i}.conf", "w") as file:
             output_model = self.directory / f"model{i}.txt"
             data = self.directory / f"train{i}.txt"
             file.write(f"output_model = {output_model}\n")
