@@ -494,9 +494,9 @@ def test_add_features_equal_data_on_alternating_used_unused(tmp_path, rng):
         d = lgb.Dataset(X, feature_name=names).construct()
         dname = tmp_path / "d.txt"
         d._dump_text(dname)
-        with open(d1name) as d1f:
+        with open(d1name, "rt") as d1f:
             d1txt = d1f.read()
-        with open(dname) as df:
+        with open(dname, "rt") as df:
             dtxt = df.read()
         assert dtxt == d1txt
 
@@ -523,9 +523,9 @@ def test_add_features_same_booster_behaviour(tmp_path, rng):
         d1name = tmp_path / "d1.txt"
         b1.save_model(d1name)
         b.save_model(dname)
-        with open(dname) as df:
+        with open(dname, "rt") as df:
             dtxt = df.read()
-        with open(d1name) as d1f:
+        with open(d1name, "rt") as d1f:
             d1txt = d1f.read()
         assert dtxt == d1txt
 
@@ -668,7 +668,7 @@ def test_cegb_affects_behavior(tmp_path, rng):
         base.update()
     basename = tmp_path / "basename.txt"
     base.save_model(basename)
-    with open(basename) as f:
+    with open(basename, "rt") as f:
         basetxt = f.read()
     # Set extremely harsh penalties, so CEGB will block most splits.
     cases = [
@@ -682,7 +682,7 @@ def test_cegb_affects_behavior(tmp_path, rng):
             booster.update()
         casename = tmp_path / "casename.txt"
         booster.save_model(casename)
-        with open(casename) as f:
+        with open(casename, "rt") as f:
             casetxt = f.read()
         assert basetxt != casetxt
 
@@ -716,11 +716,11 @@ def test_cegb_scaling_equalities(tmp_path, rng):
         # Reset booster1's parameters to p2, so the parameter section of the file matches.
         booster1.reset_parameter(p2)
         booster1.save_model(p1name)
-        with open(p1name) as f:
+        with open(p1name, "rt") as f:
             p1txt = f.read()
         p2name = tmp_path / "p2.txt"
         booster2.save_model(p2name)
-        with open(p2name) as f:
+        with open(p2name, "rt") as f:
             p2txt = f.read()
         assert p1txt == p2txt
 

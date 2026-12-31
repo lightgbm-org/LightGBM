@@ -15,7 +15,7 @@ class FileLoader:
         self.directory = directory
         self.prefix = prefix
         self.params = {"gpu_use_dp": True}
-        with open(self.directory / config_file) as f:
+        with open(self.directory / config_file, "r") as f:
             for line in f.readlines():
                 line = line.strip()
                 if line and not line.startswith("#"):

@@ -317,7 +317,7 @@ def replace_reference_to_r_docs(app: Sphinx) -> None:
         The application object representing the Sphinx process.
     """  # noqa: DOC105
     index_doc_path = CURR_PATH / "index.rst"
-    with open(index_doc_path, "r+", encoding="utf-8") as index_doc:
+    with open(index_doc_path, "r+t", encoding="utf-8") as index_doc:
         content = index_doc.read()
         content = RTD_R_REF_REGEX.sub(rf"\g<begin>{RTD_VERSION}\g<end>", content)
         index_doc.seek(0)
