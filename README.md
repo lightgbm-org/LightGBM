@@ -77,6 +77,8 @@ lleaves (LLVM-based model compiler for efficient inference): https://github.com/
 
 Hummingbird (model compiler into tensor computations): https://github.com/microsoft/hummingbird
 
+Pixie (fast CPU inference engine): [Core](https://github.com/Malkovsky/pixie) | [CLI](https://github.com/Malkovsky/pixie-cli) | [Python](https://github.com/Malkovsky/pixie-py)
+
 GBNet (use `LightGBM` as a [PyTorch Module](https://docs.pytorch.org/docs/stable/generated/torch.nn.Module.html)): https://github.com/mthorrell/gbnet
 
 cuML Forest Inference Library (GPU-accelerated inference): https://github.com/rapidsai/cuml
