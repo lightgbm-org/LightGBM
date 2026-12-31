@@ -346,6 +346,12 @@ def _extract_evaluation_meta_data(
         raise TypeError(f"{name} should be dict or list")
 
 
+def _pandas_label_to_series(y: _LGBM_LabelType) -> _LGBM_LabelType:
+    if isinstance(y, pd_DataFrame) and y.shape[1] == 1:
+        return y.iloc[:, 0]
+    return y
+
+
 def _validate_eval_set_Xy(
     *,
     eval_set: Optional[List[_LGBM_ScikitValidSet]],
@@ -1024,7 +1030,7 @@ class LGBMModel(_LGBMModelBase):
             _X, _y = _LGBMValidateData(
                 self,
                 X,
-                y,
+                _pandas_label_to_series(y),
                 reset=True,
                 # allow any input type (this validation is done further down, in lgb.Dataset())
                 accept_sparse=True,
@@ -2100,8 +2106,9 @@ class LGBMClassifier(_LGBMClassifierBase, LGBMModel):
         """  # noqa: DOC105
         _LGBMAssertAllFinite(y)
         _LGBMCheckClassificationTargets(y)
-        self._le = _LGBMLabelEncoder().fit(y)
-        _y = self._le.transform(y)
+        labels = _pandas_label_to_series(y)
+        self._le = _LGBMLabelEncoder().fit(labels)
+        _y = self._le.transform(labels)
         self._class_map = dict(zip(self._le.classes_, self._le.transform(self._le.classes_), strict=True))
         if isinstance(self.class_weight, dict):
             self._class_weight = {self._class_map[k]: v for k, v in self.class_weight.items()}
@@ -2144,13 +2151,13 @@ class LGBMClassifier(_LGBMClassifierBase, LGBMModel):
                 if valid_x is X and valid_y is y:
                     valid_sets.append((valid_x, _y))
                 else:
-                    valid_sets.append((valid_x, self._le.transform(valid_y)))
+                    valid_sets.append((valid_x, self._le.transform(_pandas_label_to_series(valid_y))))
 
         if eval_y is not None:
             if isinstance(eval_y, tuple):
-                eval_y = tuple(self._le.transform(valid_y) for valid_y in eval_y)
+                eval_y = tuple(self._le.transform(_pandas_label_to_series(valid_y)) for valid_y in eval_y)
             else:
-                eval_y = self._le.transform(eval_y)
+                eval_y = self._le.transform(_pandas_label_to_series(eval_y))
 
         super().fit(
             X,

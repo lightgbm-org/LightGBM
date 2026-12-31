@@ -64,20 +64,7 @@ task_to_model_factory = {
 }
 all_tasks = tuple(task_to_model_factory.keys())
 all_x_types = ("list2d", "numpy", "pd_DataFrame", "pa_Table", "pl_DataFrame", "scipy_csc", "scipy_csr")
-all_y_types = (
-    "list1d",
-    "numpy",
-    "pd_Series",
-    # A single-column DataFrame intentionally exercises 2D labels.
-    pytest.param(
-        "pd_DataFrame",
-        marks=pytest.mark.filterwarnings(
-            "ignore:A column-vector y was passed when a 1d array was expected:sklearn.exceptions.DataConversionWarning"
-        ),
-    ),
-    "pa_ChunkedArray",
-    "pl_Series",
-)
+all_y_types = ("list1d", "numpy", "pd_Series", "pd_DataFrame", "pa_ChunkedArray", "pl_Series")
 all_group_types = ("list1d_float", "list1d_int", "numpy", "pd_Series", "pa_ChunkedArray", "pl_Series")
 
 
@@ -2115,6 +2102,48 @@ def test_training_succeeds_when_data_is_dataframe_and_label_is_column_array(task
     preds_1d = model_1d.predict(X)
     preds_2d = model_2d.predict(X)
     np_assert_array_equal(preds_1d, preds_2d, strict=True)
+
+
+@pytest.mark.filterwarnings("error::sklearn.exceptions.DataConversionWarning")
+@pytest.mark.parametrize("task", all_tasks)
+def test_fit_accepts_single_column_pandas_labels_without_warning(task):
+    pd = pytest.importorskip("pandas")
+    X, y, group = _create_data(task)
+    model = task_to_model_factory[task](n_estimators=2, verbosity=-1)
+    group_args = {"group": group, "eval_group": [group]} if task == "ranking" else {}
+
+    model.fit(X, pd.DataFrame(y), eval_X=X.copy(), eval_y=pd.DataFrame(y), **group_args)
+
+    assert "valid_0" in model.evals_result_
+
+
+@pytest.mark.filterwarnings("error::sklearn.exceptions.DataConversionWarning")
+@pytest.mark.parametrize("use_eval_set", [False, True])
+def test_classifier_accepts_single_column_pandas_eval_labels_without_warning(use_eval_set):
+    pd = pytest.importorskip("pandas")
+    X, y, _ = _create_data("binary-classification")
+    model = lgb.LGBMClassifier(n_estimators=2, verbosity=-1)
+    X_valid = X.copy()
+    y_valid = pd.DataFrame(y)
+
+    if use_eval_set:
+        with pytest.warns(LGBMDeprecationWarning, match="The argument 'eval_set' is deprecated"):
+            model.fit(X, y, eval_set=[(X_valid, y_valid)])
+    else:
+        model.fit(X, y, eval_X=(X_valid, X_valid), eval_y=(y_valid, y_valid))
+
+    assert "valid_0" in model.evals_result_
+
+
+@pytest.mark.parametrize("task", all_tasks)
+def test_fit_rejects_multiple_pandas_label_columns(task):
+    pd = pytest.importorskip("pandas")
+    X, y, group = _create_data(task)
+    model = task_to_model_factory[task](n_estimators=2, verbosity=-1)
+    group_args = {"group": group} if task == "ranking" else {}
+
+    with pytest.raises(ValueError, match="y should be a 1d array"):
+        model.fit(X, pd.DataFrame({"first": y, "second": y}), **group_args)
 
 
 @pytest.mark.parametrize("use_weight", [True, False])
