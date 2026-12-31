@@ -71,7 +71,7 @@ def top_k_error(y_true, y_pred, k):
     if k == y_pred.shape[1]:
         return 0
     max_rest = np.max(-np.partition(-y_pred, k)[:, k:], axis=1)
-    return 1 - np.mean((y_pred[np.arange(len(y_true)), y_true] > max_rest))
+    return 1 - np.mean(y_pred[np.arange(len(y_true)), y_true] > max_rest)
 
 
 def constant_metric(preds, train_data):
@@ -660,7 +660,7 @@ def test_multi_class_error():
 def test_auc_mu(rng):
     # should give same result as binary auc for 2 classes
     X, y = load_digits(n_class=10, return_X_y=True)
-    y_new = np.zeros((len(y)))
+    y_new = np.zeros(len(y))
     y_new[y != 0] = 1
     lgb_X = lgb.Dataset(X, label=y_new)
     params = {"objective": "multiclass", "metric": "auc_mu", "verbose": -1, "num_classes": 2, "seed": 0}
