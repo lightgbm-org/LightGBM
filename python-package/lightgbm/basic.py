@@ -1216,7 +1216,7 @@ class _InnerPredictor:
         -------
         result : numpy array, scipy.sparse or list of scipy.sparse
             Prediction result.
-            Can be sparse or a list of sparse objects (each element represents predictions for one class) for feature contributions (when ``pred_contrib=True`` or ``pred_interactions=True``).
+            Can be sparse or a list of sparse objects (each element represents predictions for one class) for feature contributions (when ``pred_contrib=True``).
         """  # noqa: DOC105
         if isinstance(data, Dataset):
             raise TypeError("Cannot use Dataset instance for prediction, please use raw data instead")
@@ -5048,7 +5048,7 @@ class Booster:
         -------
         result : numpy array, scipy.sparse or list of scipy.sparse
             Prediction result.
-            Can be sparse or a list of sparse objects (each element represents predictions for one class) for feature contributions (when ``pred_contrib=True`` or ``pred_interactions=True``).
+            Can be sparse or a list of sparse objects (each element represents predictions for one class) for feature contributions (when ``pred_contrib=True``).
         """  # noqa: DOC105
         predictor = _InnerPredictor.from_booster(
             booster=self,
