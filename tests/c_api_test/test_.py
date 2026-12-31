@@ -1,4 +1,3 @@
-# coding: utf-8
 import ctypes
 from pathlib import Path
 from platform import system

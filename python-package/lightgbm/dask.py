@@ -1,4 +1,3 @@
-# coding: utf-8
 """Distributed training with LightGBM and dask.distributed.
 
 This module enables you to perform distributed training with LightGBM on
@@ -868,7 +867,7 @@ def _train(
     machines = params.pop("machines")
 
     # figure out network params
-    worker_to_socket_future: Dict[str, "distributed.client.Future"] = {}
+    worker_to_socket_future: Dict[str, distributed.client.Future] = {}
     worker_addresses = worker_map.keys()
     if machines is not None:
         _log_info("Using passed-in 'machines' parameter")
@@ -1642,7 +1641,7 @@ class DaskLGBMClassifier(LGBMClassifier, _DaskLGBMModel):
 
         validate_features : bool, optional (default=False)
             If True, ensure that the features used to predict match the ones used to train.
-            Used only if data is pandas DataFrame.
+            Used only if data is a DataFrame (pandas DataFrame, pyarrow Table or polars DataFrame).
         **kwargs
             Other parameters for the prediction.
 
@@ -1713,7 +1712,7 @@ class DaskLGBMClassifier(LGBMClassifier, _DaskLGBMModel):
 
         validate_features : bool, optional (default=False)
             If True, ensure that the features used to predict match the ones used to train.
-            Used only if data is pandas DataFrame.
+            Used only if data is a DataFrame (pandas DataFrame, pyarrow Table or polars DataFrame).
         **kwargs
             Other parameters for the prediction.
 
@@ -2131,7 +2130,7 @@ class DaskLGBMRegressor(LGBMRegressor, _DaskLGBMModel):
 
         validate_features : bool, optional (default=False)
             If True, ensure that the features used to predict match the ones used to train.
-            Used only if data is pandas DataFrame.
+            Used only if data is a DataFrame (pandas DataFrame, pyarrow Table or polars DataFrame).
         **kwargs
             Other parameters for the prediction.
 
@@ -2571,7 +2570,7 @@ class DaskLGBMRanker(LGBMRanker, _DaskLGBMModel):
 
         validate_features : bool, optional (default=False)
             If True, ensure that the features used to predict match the ones used to train.
-            Used only if data is pandas DataFrame.
+            Used only if data is a DataFrame (pandas DataFrame, pyarrow Table or polars DataFrame).
         **kwargs
             Other parameters for the prediction.
 

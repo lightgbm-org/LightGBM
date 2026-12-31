@@ -1,9 +1,8 @@
-# coding: utf-8
 import difflib
 import filecmp
 import os
 import pickle
-from functools import lru_cache
+from functools import cache
 from inspect import cleandoc, getfullargspec
 from pathlib import Path
 
@@ -17,31 +16,31 @@ import lightgbm as lgb
 SERIALIZERS = ["pickle", "joblib", "cloudpickle"]
 
 
-@lru_cache(maxsize=None)
+@cache
 def load_breast_cancer(**kwargs):
     sklearn = pytest.importorskip("sklearn")
     return sklearn.datasets.load_breast_cancer(**kwargs)
 
 
-@lru_cache(maxsize=None)
+@cache
 def load_digits(**kwargs):
     sklearn = pytest.importorskip("sklearn")
     return sklearn.datasets.load_digits(**kwargs)
 
 
-@lru_cache(maxsize=None)
+@cache
 def load_iris(**kwargs):
     sklearn = pytest.importorskip("sklearn")
     return sklearn.datasets.load_iris(**kwargs)
 
 
-@lru_cache(maxsize=None)
+@cache
 def load_linnerud(**kwargs):
     sklearn = pytest.importorskip("sklearn")
     return sklearn.datasets.load_linnerud(**kwargs)
 
 
-@lru_cache(maxsize=None)
+@cache
 def make_blobs(**kwargs):
     sklearn = pytest.importorskip("sklearn")
     return sklearn.datasets.make_blobs(**kwargs)
@@ -129,7 +128,7 @@ def make_ranking(
     return X, y_vec, group_id_vec
 
 
-@lru_cache(maxsize=None)
+@cache
 def make_synthetic_regression(*, n_samples=100, n_features=4, n_informative=2, random_state=42):
     sklearn = pytest.importorskip("sklearn")
     return sklearn.datasets.make_regression(

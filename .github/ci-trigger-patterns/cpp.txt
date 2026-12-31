@@ -1,0 +1,7 @@
+# Additional patterns that trigger C++ CI
+
+examples/.*
+\.github/ci-trigger-patterns/cpp\.txt
+\.github/workflows/cpp\.yml
+tests/cpp_tests/.*
+tests/data/.*

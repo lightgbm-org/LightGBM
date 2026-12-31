@@ -15,5 +15,5 @@ pip freeze
 
 echo ""
 echo "running tests"
-pytest tests/c_api_test/
-pytest tests/python_package_test/
+pytest --durations=25 tests/c_api_test/
+pytest --durations=25 tests/python_package_test/
