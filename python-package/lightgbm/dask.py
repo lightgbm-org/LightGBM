@@ -2139,7 +2139,7 @@ class DaskLGBMRegressor(LGBMRegressor, _DaskLGBMModel):
 
             .. note::
 
-                Each sample gets one matrix (one per class for multi-class models), with one row
+                Each observation gets one matrix (one per class for multi-class models), with one row
                 and one column per feature. Unlike the shap package, we include an extra row
                 and column and store the expected value at ``matrix[-1, -1]``.
                 Summing each feature's row gives its Shapley value
