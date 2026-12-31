@@ -932,12 +932,12 @@ class LGBMModel(_LGBMModelBase):
             Default: 'l2' for LGBMRegressor, 'logloss' for LGBMClassifier, 'ndcg' for LGBMRanker.
         feature_name : list of str, or 'auto', optional (default='auto')
             Feature names.
-            If 'auto' and data is pandas DataFrame, data columns names are used.
+            If 'auto' and data is pandas DataFrame, pyarrow Table, or polars DataFrame, data columns names are used.
         categorical_feature : list of str or int, or 'auto', optional (default='auto')
             Categorical features.
             If list of int, interpreted as indices.
             If list of str, interpreted as feature names (need to specify ``feature_name`` as well).
-            If 'auto' and data is pandas DataFrame, pandas unordered categorical columns are used.
+            If 'auto' and data is pandas DataFrame, pyarrow Table, or polars DataFrame, unordered categorical columns are used.
             All values in categorical features will be cast to int32 and thus should be less than int32 max value (2147483647).
             Large values could be memory consuming. Consider using consecutive integers starting from zero.
             All negative values in categorical features will be treated as missing values.
@@ -1175,7 +1175,7 @@ class LGBMModel(_LGBMModelBase):
 
         Parameters
         ----------
-        X : numpy array, pandas DataFrame, scipy.sparse, list of lists of int or float of shape = [n_samples, n_features]
+        X : numpy array, pandas DataFrame, pyarrow Table, polars DataFrame, scipy.sparse, list of lists of int or float of shape = [n_samples, n_features]
             Input features matrix.
         raw_score : bool, optional (default=False)
             Whether to predict raw scores.
@@ -1203,7 +1203,7 @@ class LGBMModel(_LGBMModelBase):
 
         validate_features : bool, optional (default=False)
             If True, ensure that the features used to predict match the ones used to train.
-            Used only if data is pandas DataFrame.
+            Used only if data is a DataFrame (pandas DataFrame, pyarrow Table or polars DataFrame).
         pred_interactions : bool, optional (default=False)
             Whether to predict SHAP interaction values.
 
@@ -1705,12 +1705,12 @@ class LGBMRegressor(_LGBMRegressorBase, LGBMModel):
             Default: 'l2' for LGBMRegressor, 'logloss' for LGBMClassifier, 'ndcg' for LGBMRanker.
         feature_name : list of str, or 'auto', optional (default='auto')
             Feature names.
-            If 'auto' and data is pandas DataFrame, data columns names are used.
+            If 'auto' and data is pandas DataFrame, pyarrow Table, or polars DataFrame, data columns names are used.
         categorical_feature : list of str or int, or 'auto', optional (default='auto')
             Categorical features.
             If list of int, interpreted as indices.
             If list of str, interpreted as feature names (need to specify ``feature_name`` as well).
-            If 'auto' and data is pandas DataFrame, pandas unordered categorical columns are used.
+            If 'auto' and data is pandas DataFrame, pyarrow Table, or polars DataFrame, unordered categorical columns are used.
             All values in categorical features will be cast to int32 and thus should be less than int32 max value (2147483647).
             Large values could be memory consuming. Consider using consecutive integers starting from zero.
             All negative values in categorical features will be treated as missing values.
@@ -2055,12 +2055,12 @@ class LGBMClassifier(_LGBMClassifierBase, LGBMModel):
             Default: 'l2' for LGBMRegressor, 'logloss' for LGBMClassifier, 'ndcg' for LGBMRanker.
         feature_name : list of str, or 'auto', optional (default='auto')
             Feature names.
-            If 'auto' and data is pandas DataFrame, data columns names are used.
+            If 'auto' and data is pandas DataFrame, pyarrow Table, or polars DataFrame, data columns names are used.
         categorical_feature : list of str or int, or 'auto', optional (default='auto')
             Categorical features.
             If list of int, interpreted as indices.
             If list of str, interpreted as feature names (need to specify ``feature_name`` as well).
-            If 'auto' and data is pandas DataFrame, pandas unordered categorical columns are used.
+            If 'auto' and data is pandas DataFrame, pyarrow Table, or polars DataFrame, unordered categorical columns are used.
             All values in categorical features will be cast to int32 and thus should be less than int32 max value (2147483647).
             Large values could be memory consuming. Consider using consecutive integers starting from zero.
             All negative values in categorical features will be treated as missing values.
@@ -2206,7 +2206,7 @@ class LGBMClassifier(_LGBMClassifierBase, LGBMModel):
 
         Parameters
         ----------
-        X : numpy array, pandas DataFrame, scipy.sparse, list of lists of int or float of shape = [n_samples, n_features]
+        X : numpy array, pandas DataFrame, pyarrow Table, polars DataFrame, scipy.sparse, list of lists of int or float of shape = [n_samples, n_features]
             Input features matrix.
         raw_score : bool, optional (default=False)
             Whether to predict raw scores.
@@ -2234,7 +2234,7 @@ class LGBMClassifier(_LGBMClassifierBase, LGBMModel):
 
         validate_features : bool, optional (default=False)
             If True, ensure that the features used to predict match the ones used to train.
-            Used only if data is pandas DataFrame.
+            Used only if data is a DataFrame (pandas DataFrame, pyarrow Table or polars DataFrame).
         pred_interactions : bool, optional (default=False)
             Whether to predict SHAP interaction values.
 
@@ -2296,7 +2296,7 @@ class LGBMClassifier(_LGBMClassifierBase, LGBMModel):
 
         Parameters
         ----------
-        X : numpy array, pandas DataFrame, scipy.sparse, list of lists of int or float of shape = [n_samples, n_features]
+        X : numpy array, pandas DataFrame, pyarrow Table, polars DataFrame, scipy.sparse, list of lists of int or float of shape = [n_samples, n_features]
             Input features matrix.
         raw_score : bool, optional (default=False)
             Whether to predict raw scores.
@@ -2324,7 +2324,7 @@ class LGBMClassifier(_LGBMClassifierBase, LGBMModel):
 
         validate_features : bool, optional (default=False)
             If True, ensure that the features used to predict match the ones used to train.
-            Used only if data is pandas DataFrame.
+            Used only if data is a DataFrame (pandas DataFrame, pyarrow Table or polars DataFrame).
         pred_interactions : bool, optional (default=False)
             Whether to predict SHAP interaction values.
 
@@ -2397,7 +2397,7 @@ class LGBMClassifier(_LGBMClassifierBase, LGBMModel):
 
         Parameters
         ----------
-        X : numpy array, pandas DataFrame, scipy.sparse, list of lists of int or float of shape = [n_samples, n_features]
+        X : numpy array, pandas DataFrame, pyarrow Table, polars DataFrame, scipy.sparse, list of lists of int or float of shape = [n_samples, n_features]
             Input features matrix.
         start_iteration : int, optional (default=0)
             Start index of the iteration to predict.
@@ -2409,7 +2409,7 @@ class LGBMClassifier(_LGBMClassifierBase, LGBMModel):
             If <= 0, all iterations from ``start_iteration`` are used (no limits).
         validate_features : bool, optional (default=False)
             If True, ensure that the features used to predict match the ones used to train.
-            Used only if data is pandas DataFrame.
+            Used only if data is a DataFrame (pandas DataFrame, pyarrow Table or polars DataFrame).
         **kwargs
             Other parameters forwarded to ``predict()``.
 
@@ -2724,12 +2724,12 @@ class LGBMRanker(LGBMModel):
             The evaluation positions of the specified metric.
         feature_name : list of str, or 'auto', optional (default='auto')
             Feature names.
-            If 'auto' and data is pandas DataFrame, data columns names are used.
+            If 'auto' and data is pandas DataFrame, pyarrow Table, or polars DataFrame, data columns names are used.
         categorical_feature : list of str or int, or 'auto', optional (default='auto')
             Categorical features.
             If list of int, interpreted as indices.
             If list of str, interpreted as feature names (need to specify ``feature_name`` as well).
-            If 'auto' and data is pandas DataFrame, pandas unordered categorical columns are used.
+            If 'auto' and data is pandas DataFrame, pyarrow Table, or polars DataFrame, unordered categorical columns are used.
             All values in categorical features will be cast to int32 and thus should be less than int32 max value (2147483647).
             Large values could be memory consuming. Consider using consecutive integers starting from zero.
             All negative values in categorical features will be treated as missing values.
