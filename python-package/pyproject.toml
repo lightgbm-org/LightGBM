@@ -205,11 +205,11 @@ ignore = [
     "PT003",
     # (pyupgrade) use `list` instead of `List` for type annotations
     "UP006",
-    # (pyupgrade) use `X | Y` instead of `Union[X, Y]` for type annotation
+    # (pyupgrade) use `X | Y` instead of `Union[X, Y]` for type annotations
     "UP007",
-    # (pyupgrade) import is depricated
+    # (pyupgrade) import is deprecated
     "UP035",
-    # (pyupgrade) use `X | None` instead of `Optional[X]` for type Annotations
+    # (pyupgrade) use `X | None` instead of `Optional[X]` for type annotations
     "UP045"
 ]
 select = [
