@@ -1,4 +1,3 @@
-# coding: utf-8
 """Callbacks library."""
 
 from collections import OrderedDict
