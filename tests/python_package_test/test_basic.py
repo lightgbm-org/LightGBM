@@ -131,6 +131,86 @@ def test_reset_parameter_on_loaded_model(tmp_path):
         np_assert_array_equal(loaded.predict(X), expected, strict=True)
 
 
+@pytest.mark.parametrize(
+    ("fixture_name", "expected_num_iterations"),
+    [
+        pytest.param("model_filepath_binary_classification", 3, id="binary-classification"),
+        pytest.param("model_filepath_multiclass_classification", 3, id="multiclass-classification"),
+        pytest.param("model_filepath_regression", 3, id="regression"),
+        pytest.param("model_filepath_regression_stub", 1, id="stub"),
+    ],
+)
+def test_model_loading_minimally_works(fixture_name, expected_num_iterations, request):
+    model = request.getfixturevalue(fixture_name)
+
+    # from file
+    bst = lgb.Booster(model_file=model)
+    assert bst.num_trees() / bst.num_model_per_iteration() == expected_num_iterations
+
+    # from string
+    with open(model) as f:
+        bst = lgb.Booster(model_str=f.read())
+    assert bst.num_trees() / bst.num_model_per_iteration() == expected_num_iterations
+
+
+def test_model_loading_raises_informative_error_on_non_exist_file():
+    with pytest.raises(lgb.basic.LightGBMError, match="Could not open does-not-exist.txt"):
+        lgb.Booster(model_file="does-not-exist.txt")
+
+
+@pytest.mark.parametrize(
+    ("edit_function", "err_msg"),
+    [
+        pytest.param(
+            # 'Tree=-1' is 1 byte longer than 'Tree=0', so 'tree_sizes' is now wrong
+            lambda model_str: model_str.replace("Tree=0", "Tree=-1"),
+            "'tree_sizes' does not match the size of the trees in the model",
+            id="negative-tree-index",
+        ),
+        pytest.param(
+            # Same length as the original, so 'tree_sizes' stays correct and the per-tree check is reached.
+            lambda model_str: model_str.replace("Tree=1", "tree=1"),
+            "Model format error, expected a line beginning 'Tree=' here. Saw: tree=1",
+            id="malformed-tree-header",
+        ),
+        pytest.param(
+            lambda model_str: re.sub(r"^num_leaves=.*\n", "", model_str, flags=re.MULTILINE),
+            "'tree_sizes' does not match the size of the trees in the model",
+            id="missing-num_leaves-stale-tree_sizes",
+        ),
+        pytest.param(
+            lambda model_str: re.sub(r"^tree_sizes=.*$", lambda m: m.group(0) + "0000", model_str, flags=re.MULTILINE),
+            "'tree_sizes' describes more data than the model contains",
+            id="tree_sizes-too-large",
+        ),
+        pytest.param(
+            lambda model_str: re.sub(r"^(num_leaves|tree_sizes)=.*\n", "", model_str, flags=re.MULTILINE),
+            "Tree model should contain num_leaves field",
+            id="missing-num_leaves",
+        ),
+        pytest.param(
+            lambda model_str: re.sub(r"^num_class.*\n", "", model_str, flags=re.MULTILINE),
+            "Model file doesn't specify the number of classes",
+            id="missing-num_class",
+        ),
+    ],
+)
+def test_model_loading_raises_informative_error_on_malformed_file(
+    model_text_regression, tmp_path, edit_function, err_msg
+):
+    malformed_text = edit_function(model_text_regression)
+    assert malformed_text != model_text_regression, "edit did not change the model text"
+    model_file = tmp_path / "malformed-model.txt"
+    # newline="\n" avoids Windows converting to "\r\n", which would make 'tree_sizes' wrong
+    # ref: https://github.com/lightgbm-org/LightGBM/issues/5508
+    with model_file.open("wt", newline="\n") as f:
+        f.write(malformed_text)
+    with pytest.raises(lgb.basic.LightGBMError, match=err_msg):
+        lgb.Booster(model_file=model_file)
+    with pytest.raises(lgb.basic.LightGBMError, match=err_msg):
+        lgb.Booster(model_str=malformed_text)
+
+
 def test_booster_rollback_one_iter(rng):
     """Test that Booster.rollback_one_iter() correctly rolls back one boosting iteration."""
     X = rng.uniform(size=(100, 5))
@@ -1219,6 +1299,87 @@ def test_construct_raises_informative_error_on_duplicate_feature_names(rng, feat
     )
     with pytest.raises(lgb.basic.LightGBMError, match=f"^{re.escape(expected_error)}$"):
         lgb.Dataset(X, feature_name=feature_name).construct()
+
+
+def _split_depths_by_feature(model_dict):
+    """Collect the depth (root = 1) of every split node in a ``dump_model()`` dict, keyed by feature name."""
+    feature_names = model_dict["feature_names"]
+    depths = {}
+    for tree_info in model_dict["tree_info"]:
+        stack = [(tree_info["tree_structure"], 1)]
+        while stack:
+            node, depth = stack.pop()
+            if "split_feature" not in node:
+                continue  # leaf
+            depths.setdefault(feature_names[node["split_feature"]], []).append(depth)
+            stack.append((node["left_child"], depth + 1))
+            stack.append((node["right_child"], depth + 1))
+    return depths
+
+
+def test_max_depth_is_enforced():
+    num_boost_round = 5
+    params = {
+        "objective": "binary",
+        "min_data": 10,
+        "min_data_per_group": 5,
+        "cat_smooth": 1,
+        "verbose": -1,
+        "num_threads": 1,
+        "gpu_use_dp": True,
+        "deterministic": True,
+        "seed": 2,
+    }
+    X, y = make_blobs(n_samples=1_000, n_features=2, centers=2, random_state=2)
+
+    # ensure categorical splits are tested too
+    quantile_edges = np.quantile(X[:, 1], np.linspace(0, 1, 101)[1:-1])
+    X[:, 1] = np.digitize(X[:, 1], quantile_edges)
+
+    bst = lgb.train(
+        params=params,
+        train_set=lgb.Dataset(
+            X,
+            label=y,
+            categorical_feature=[1],
+            params=params,
+        ),
+        num_boost_round=num_boost_round,
+    )
+    depths = _split_depths_by_feature(bst.dump_model())
+    assert set(depths) == {"Column_0", "Column_1"}, (
+        "Both the numerical and the categorical feature should be used for splits"
+    )
+
+    # The model should be deterministic based on the config above, so hard-code an exact value here.
+    # This condition failing might point to a breaking change.
+    observed_max_depth = max(max(d) for d in depths.values())
+    if BuildInfo.has_cuda:
+        expected_max_depth = 11
+    else:
+        expected_max_depth = 10
+    assert observed_max_depth == expected_max_depth, (
+        f"Unconstrained model did not have expected max depth (expected {expected_max_depth}, got {observed_max_depth})"
+    )
+
+    # set a lower value of max_depth
+    constrained_bst = lgb.train(
+        params={**params, "max_depth": 3},
+        train_set=lgb.Dataset(
+            X,
+            label=y,
+            categorical_feature=[1],
+            params=params,
+        ),
+        num_boost_round=num_boost_round,
+    )
+    constrained_depths = _split_depths_by_feature(constrained_bst.dump_model())
+
+    # collect max depth per feature, ensure they are all constrained by max_depth
+    max_split_depth_by_feature = {feature: max(d) for feature, d in constrained_depths.items()}
+    assert all(d <= 3 and d > 1 for d in max_split_depth_by_feature.values()), (
+        f"Trained model contains splits deeper than max_depth = 3 (by feature: {max_split_depth_by_feature})"
+    )
 
 
 # NOTE: this intentionally contains values where num_leaves <, ==, and > (max_depth^2)

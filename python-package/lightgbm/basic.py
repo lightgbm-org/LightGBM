@@ -1203,7 +1203,7 @@ class _InnerPredictor:
             Used only for txt data.
         validate_features : bool, optional (default=False)
             If True, ensure that the features used to predict match the ones used to train.
-            Used only if data is pandas DataFrame.
+            Used only if data is a DataFrame (pandas DataFrame, pyarrow Table or polars DataFrame).
 
             .. versionadded:: 4.0.0
 
@@ -1216,7 +1216,7 @@ class _InnerPredictor:
         -------
         result : numpy array, scipy.sparse or list of scipy.sparse
             Prediction result.
-            Can be sparse or a list of sparse objects (each element represents predictions for one class) for feature contributions (when ``pred_contrib=True`` or ``pred_interactions=True``).
+            Can be sparse or a list of sparse objects (each element represents predictions for one class) for feature contributions (when ``pred_contrib=True``).
         """  # noqa: DOC105
         if isinstance(data, Dataset):
             raise TypeError("Cannot use Dataset instance for prediction, please use raw data instead")
@@ -1948,7 +1948,7 @@ class Dataset:
             Categorical features.
             If list of int, interpreted as indices.
             If list of str, interpreted as feature names (need to specify ``feature_name`` as well).
-            If 'auto' and data is pandas DataFrame, pandas unordered categorical columns are used.
+            If 'auto' and data is pandas DataFrame, pyarrow Table, or polars DataFrame, unordered categorical columns are used.
             All values in categorical features will be cast to int32 and thus should be less than int32 max value (2147483647).
             Large values could be memory consuming. Consider using consecutive integers starting from zero.
             All negative values in categorical features will be treated as missing values.
@@ -3704,7 +3704,8 @@ class Dataset:
             )
         )
         was_none = self.data is None
-        old_self_data_type = type(self.data).__name__
+        # capture this before 'self.data' is possibly cleared
+        old_self_data_type = f"{type(self.data).__module__}.{type(self.data).__name__}"
         if other.data is None:
             self.data = None
         elif self.data is not None:
@@ -3733,8 +3734,8 @@ class Dataset:
                 self.data = None
         if self.data is None:
             err_msg = (
-                f"Cannot add features from {type(other.data).__name__} type of raw data to "
-                f"{old_self_data_type} type of raw data.\n"
+                f"Cannot add features from raw data of type '{type(other.data).__module__}.{type(other.data).__name__}' to "
+                f"raw data of type '{old_self_data_type}'\n"
             )
             err_msg += (
                 "Set free_raw_data=False when construct Dataset to avoid this" if was_none else "Freeing raw data"
@@ -5027,13 +5028,13 @@ class Booster:
             Used only if data is str.
         validate_features : bool, optional (default=False)
             If True, ensure that the features used to predict match the ones used to train.
-            Used only if data is pandas DataFrame.
+            Used only if data is a DataFrame (pandas DataFrame, pyarrow Table or polars DataFrame).
         pred_interactions : bool, optional (default=False)
             Whether to predict SHAP interaction values.
 
             .. note::
 
-                Each sample gets one matrix (one per class for multi-class models), with one row
+                Each observation gets one matrix (one per class for multi-class models), with one row
                 and one column per feature. Unlike the shap package, we include an extra row
                 and column and store the expected value at ``matrix[-1, -1]``.
                 Summing each feature's row gives its Shapley value
@@ -5048,7 +5049,7 @@ class Booster:
         -------
         result : numpy array, scipy.sparse or list of scipy.sparse
             Prediction result.
-            Can be sparse or a list of sparse objects (each element represents predictions for one class) for feature contributions (when ``pred_contrib=True`` or ``pred_interactions=True``).
+            Can be sparse or a list of sparse objects (each element represents predictions for one class) for feature contributions (when ``pred_contrib=True``).
         """  # noqa: DOC105
         predictor = _InnerPredictor.from_booster(
             booster=self,
@@ -5154,7 +5155,7 @@ class Booster:
 
         feature_name : list of str, or 'auto', optional (default="auto")
             Feature names for ``data``.
-            If 'auto' and data is pandas DataFrame, data columns names are used.
+            If 'auto' and data is pandas DataFrame, pyarrow Table, or polars DataFrame, data columns names are used.
 
             .. versionadded:: 4.0.0
 
@@ -5162,7 +5163,7 @@ class Booster:
             Categorical features for ``data``.
             If list of int, interpreted as indices.
             If list of str, interpreted as feature names (need to specify ``feature_name`` as well).
-            If 'auto' and data is pandas DataFrame, pandas unordered categorical columns are used.
+            If 'auto' and data is pandas DataFrame, pyarrow Table, or polars DataFrame, unordered categorical columns are used.
             All values in categorical features will be cast to int32 and thus should be less than int32 max value (2147483647).
             Large values could be memory consuming. Consider using consecutive integers starting from zero.
             All negative values in categorical features will be treated as missing values.
@@ -5183,7 +5184,7 @@ class Booster:
 
         validate_features : bool, optional (default=False)
             If True, ensure that the features used to refit the model match the original ones.
-            Used only if data is pandas DataFrame.
+            Used only if data is a DataFrame (pandas DataFrame, pyarrow Table or polars DataFrame).
 
             .. versionadded:: 4.0.0
 

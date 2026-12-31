@@ -1620,13 +1620,13 @@ class DaskLGBMClassifier(LGBMClassifier, _DaskLGBMModel):
 
         validate_features : bool, optional (default=False)
             If True, ensure that the features used to predict match the ones used to train.
-            Used only if data is pandas DataFrame.
+            Used only if data is a DataFrame (pandas DataFrame, pyarrow Table or polars DataFrame).
         pred_interactions : bool, optional (default=False)
             Whether to predict SHAP interaction values.
 
             .. note::
 
-                Each sample gets one matrix (one per class for multi-class models), with one row
+                Each observation gets one matrix (one per class for multi-class models), with one row
                 and one column per feature. Unlike the shap package, we include an extra row
                 and column and store the expected value at ``matrix[-1, -1]``.
                 Summing each feature's row gives its Shapley value
@@ -1707,13 +1707,13 @@ class DaskLGBMClassifier(LGBMClassifier, _DaskLGBMModel):
 
         validate_features : bool, optional (default=False)
             If True, ensure that the features used to predict match the ones used to train.
-            Used only if data is pandas DataFrame.
+            Used only if data is a DataFrame (pandas DataFrame, pyarrow Table or polars DataFrame).
         pred_interactions : bool, optional (default=False)
             Whether to predict SHAP interaction values.
 
             .. note::
 
-                Each sample gets one matrix (one per class for multi-class models), with one row
+                Each observation gets one matrix (one per class for multi-class models), with one row
                 and one column per feature. Unlike the shap package, we include an extra row
                 and column and store the expected value at ``matrix[-1, -1]``.
                 Summing each feature's row gives its Shapley value
@@ -2133,13 +2133,13 @@ class DaskLGBMRegressor(LGBMRegressor, _DaskLGBMModel):
 
         validate_features : bool, optional (default=False)
             If True, ensure that the features used to predict match the ones used to train.
-            Used only if data is pandas DataFrame.
+            Used only if data is a DataFrame (pandas DataFrame, pyarrow Table or polars DataFrame).
         pred_interactions : bool, optional (default=False)
             Whether to predict SHAP interaction values.
 
             .. note::
 
-                Each sample gets one matrix (one per class for multi-class models), with one row
+                Each observation gets one matrix (one per class for multi-class models), with one row
                 and one column per feature. Unlike the shap package, we include an extra row
                 and column and store the expected value at ``matrix[-1, -1]``.
                 Summing each feature's row gives its Shapley value
@@ -2581,13 +2581,13 @@ class DaskLGBMRanker(LGBMRanker, _DaskLGBMModel):
 
         validate_features : bool, optional (default=False)
             If True, ensure that the features used to predict match the ones used to train.
-            Used only if data is pandas DataFrame.
+            Used only if data is a DataFrame (pandas DataFrame, pyarrow Table or polars DataFrame).
         pred_interactions : bool, optional (default=False)
             Whether to predict SHAP interaction values.
 
             .. note::
 
-                Each sample gets one matrix (one per class for multi-class models), with one row
+                Each observation gets one matrix (one per class for multi-class models), with one row
                 and one column per feature. Unlike the shap package, we include an extra row
                 and column and store the expected value at ``matrix[-1, -1]``.
                 Summing each feature's row gives its Shapley value

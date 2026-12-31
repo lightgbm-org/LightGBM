@@ -1,4 +1,5 @@
 # coding: utf-8
+import re
 from datetime import date, datetime
 from typing import Any, Dict, Optional
 from unittest import mock
@@ -758,7 +759,26 @@ def test_add_features_from_other_dataframe_library_without_pyarrow_frees_raw_dat
         other = lgb.Dataset(other_df, free_raw_data=False).construct()
         with (
             mock.patch.object(lgb.basic, "_pyarrow_installed", return_value=False),
-            pytest.warns(UserWarning, match="requires pyarrow"),
+            pytest.warns(UserWarning, match=".*") as record,
         ):
             ds.add_features_from(other)
         assert ds.data is None
+
+        # all of the expected warnings should have been raised
+        messages = [str(w.message) for w in record]
+        assert len(messages) == 3, f"expected exactly 3 UserWarnings to be raised. Got {len(messages)}"
+
+        # message is "Cannot add features from <other> to <self>"
+        if self_df is pl_df:
+            from_type = "pandas"
+            to_type = "polars"
+        else:
+            from_type = "polars"
+            to_type = "pandas"
+        expected_warnings = [
+            "Combining raw data from different DataFrame libraries requires pyarrow",
+            rf"Cannot add features from raw data of type '{from_type}(\.[a-z]+)*\.DataFrame' to raw data of type '{to_type}(\.[a-z]+)*\.DataFrame'",
+            "Resetting categorical features.",
+        ]
+        for expected in expected_warnings:
+            assert any(re.match(expected, m) for m in messages), f"expected warning not raised: {expected}"
