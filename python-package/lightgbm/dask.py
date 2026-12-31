@@ -823,7 +823,7 @@ def _train(
     machines = params.pop("machines")
 
     # figure out network params
-    worker_to_socket_future: Dict[str, "distributed.client.Future"] = {}
+    worker_to_socket_future: Dict[str, distributed.client.Future] = {}
     worker_addresses = worker_map.keys()
     if machines is not None:
         _log_info("Using passed-in 'machines' parameter")
