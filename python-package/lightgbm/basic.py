@@ -1,4 +1,3 @@
-# coding: utf-8
 """Wrapper for C API of LightGBM."""
 
 # This import causes lib_lightgbm.{dll,dylib,so} to be loaded.

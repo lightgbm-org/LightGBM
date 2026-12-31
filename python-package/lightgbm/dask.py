@@ -1,4 +1,3 @@
-# coding: utf-8
 """Distributed training with LightGBM and dask.distributed.
 
 This module enables you to perform distributed training with LightGBM on

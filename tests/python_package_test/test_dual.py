@@ -1,4 +1,3 @@
-# coding: utf-8
 """Tests for dual GPU+CPU support."""
 
 import os

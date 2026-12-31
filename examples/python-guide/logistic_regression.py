@@ -1,4 +1,3 @@
-# coding: utf-8
 """Comparison of `binary` and `xentropy` objectives.
 
 BLUF: The `xentropy` objective does logistic regression and generalizes

@@ -1,4 +1,3 @@
-# coding: utf-8
 import difflib
 import filecmp
 import os
