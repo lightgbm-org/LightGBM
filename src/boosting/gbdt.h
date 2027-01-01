@@ -473,6 +473,9 @@ class GBDT : public GBDTBase {
   inline std::string ParserConfigStr() const override {return parser_config_str_;}
 
  protected:
+  /*! \brief Compute feature importances for trees in [start_model, end_model). */
+  std::vector<double> FeatureImportanceForTrees(int start_model, int end_model, int importance_type) const;
+
   virtual bool GetIsConstHessian(const ObjectiveFunction* objective_function) {
     if (objective_function != nullptr && !data_sample_strategy_->IsHessianChange()) {
       return objective_function->IsConstantHessian();

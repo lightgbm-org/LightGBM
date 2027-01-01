@@ -168,6 +168,24 @@ def test_model_loading_minimally_works(fixture_name, expected_num_iterations, re
     assert bst.num_trees() / bst.num_model_per_iteration() == expected_num_iterations
 
 
+@pytest.mark.parametrize("importance_type", ["split", "gain"])
+@pytest.mark.parametrize("num_iteration", [1, -1])
+def test_feature_importance_with_start_iteration(
+    model_filepath_multiclass_classification, importance_type, num_iteration
+):
+    bst = lgb.Booster(model_file=model_filepath_multiclass_classification)
+    params = {"start_iteration": 1, "num_iteration": num_iteration, "importance_type": importance_type}
+    model_str = bst.model_to_string(**params)
+
+    # Recompute importances from just the trees in the saved model.
+    saved = lgb.Booster(model_str=model_str)
+    values = saved.feature_importance(importance_type=importance_type)
+    expected = {name: int(value) for name, value in zip(saved.feature_name(), values, strict=True) if int(value) > 0}
+    assert bst.dump_model(**params)["feature_importances"] == expected
+    section = model_str.split("feature_importances:\n")[1].split("\n\n")[0]
+    assert set(section.splitlines()) == {f"{name}={value}" for name, value in expected.items()}
+
+
 def test_model_loading_raises_informative_error_on_non_exist_file():
     with pytest.raises(lgb.basic.LightGBMError, match="Could not open does-not-exist.txt"):
         lgb.Booster(model_file="does-not-exist.txt")
