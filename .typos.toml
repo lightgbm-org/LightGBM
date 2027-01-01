@@ -9,7 +9,6 @@ default.extend-ignore-re = [
 MAPE = "MAPE"
 datas = "datas"
 indx = "indx"
-interprete = "interprete"
 mape = "mape"
 splitted = "splitted"
 
