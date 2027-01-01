@@ -523,6 +523,7 @@ void Metadata::SetWeightsFromIterator(It first, It last) {
   // Clear weights on empty input
   if (last - first == 0) {
     weights_.clear();
+    query_weights_.clear();
     num_weights_ = 0;
     return;
   }
@@ -595,6 +596,7 @@ void Metadata::SetQueriesFromIterator(It first, It last) {
   // Clear query boundaries on empty input
   if (last - first == 0) {
     query_boundaries_.clear();
+    query_weights_.clear();
     num_queries_ = 0;
     return;
   }

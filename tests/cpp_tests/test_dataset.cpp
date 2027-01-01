@@ -29,3 +29,26 @@ TEST(Dataset, BundlingWithNoLocalSampleColumns) {
   EXPECT_EQ(dataset.num_features(), 1);
   EXPECT_EQ(dataset.num_feature_groups(), 1);
 }
+
+TEST(Metadata, ClearQueryWeightsWhenWeightsOrGroupsAreRemoved) {
+  LightGBM::Metadata metadata;
+  metadata.Init(4, NO_SPECIFIC, NO_SPECIFIC);
+  const LightGBM::label_t weights[] = {8, 10, 1, 1};
+  const LightGBM::data_size_t groups[] = {2, 2};
+  metadata.SetWeights(weights, 4);
+  metadata.SetQuery(groups, 2);
+  ASSERT_EQ(metadata.num_queries(), 2);
+  ASSERT_NE(metadata.query_weights(), nullptr);
+  EXPECT_EQ(metadata.query_weights()[0], 9);
+  EXPECT_EQ(metadata.query_weights()[1], 1);
+
+  metadata.SetWeights(nullptr, 0);
+  EXPECT_EQ(metadata.weights(), nullptr);
+  EXPECT_EQ(metadata.query_weights(), nullptr);
+
+  metadata.SetWeights(weights, 4);
+  ASSERT_NE(metadata.query_weights(), nullptr);
+  metadata.SetQuery(nullptr, 0);
+  EXPECT_EQ(metadata.query_boundaries(), nullptr);
+  EXPECT_EQ(metadata.query_weights(), nullptr);
+}
