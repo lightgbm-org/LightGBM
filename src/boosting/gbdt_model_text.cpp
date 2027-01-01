@@ -103,8 +103,7 @@ std::string GBDT::DumpModel(int start_iteration, int num_iteration, int feature_
   }
   str_buf << "]," << '\n';
 
-  std::vector<double> feature_importances = FeatureImportance(
-      num_iteration, feature_importance_type);
+  const auto feature_importances = FeatureImportanceForTrees(start_model, num_used_model, feature_importance_type);
   // store the importance first
   std::vector<std::pair<size_t, std::string>> pairs;
   for (size_t i = 0; i < feature_importances.size(); ++i) {
@@ -376,8 +375,7 @@ std::string GBDT::SaveModelToString(int start_iteration, int num_iteration, int 
     tree_strs[i].clear();
   }
   ss << kEndOfTrees << "\n";
-  std::vector<double> feature_importances = FeatureImportance(
-      num_iteration, feature_importance_type);
+  const auto feature_importances = FeatureImportanceForTrees(start_model, num_used_model, feature_importance_type);
   // store the importance first
   std::vector<std::pair<size_t, std::string>> pairs;
   for (size_t i = 0; i < feature_importances.size(); ++i) {
@@ -653,13 +651,15 @@ bool GBDT::LoadModelFromString(const char* buffer, size_t len) {
 std::vector<double> GBDT::FeatureImportance(int num_iteration, int importance_type) const {
   int num_used_model = static_cast<int>(models_.size());
   if (num_iteration > 0) {
-    num_iteration += 0;
     num_used_model = std::min(num_iteration * num_tree_per_iteration_, num_used_model);
   }
+  return FeatureImportanceForTrees(0, num_used_model, importance_type);
+}
 
+std::vector<double> GBDT::FeatureImportanceForTrees(int start_model, int end_model, int importance_type) const {
   std::vector<double> feature_importances(max_feature_idx_ + 1, 0.0);
   if (importance_type == 0) {
-    for (int iter = 0; iter < num_used_model; ++iter) {
+    for (int iter = start_model; iter < end_model; ++iter) {
       for (int split_idx = 0; split_idx < models_[iter]->num_leaves() - 1; ++split_idx) {
         if (models_[iter]->split_gain(split_idx) > 0) {
 #ifdef DEBUG
@@ -670,7 +670,7 @@ std::vector<double> GBDT::FeatureImportance(int num_iteration, int importance_ty
       }
     }
   } else if (importance_type == 1) {
-    for (int iter = 0; iter < num_used_model; ++iter) {
+    for (int iter = start_model; iter < end_model; ++iter) {
       for (int split_idx = 0; split_idx < models_[iter]->num_leaves() - 1; ++split_idx) {
         if (models_[iter]->split_gain(split_idx) > 0) {
 #ifdef DEBUG
