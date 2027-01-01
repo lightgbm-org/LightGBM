@@ -4035,6 +4035,74 @@ def test_path_smoothing():
     assert err < err_new
 
 
+@pytest.mark.parametrize(
+    "extra_params",
+    [
+        {},
+        {"lambda_l1": 1.0},
+        {"path_smooth": 1.0},
+        {"extra_trees": True},
+        {"use_quantized_grad": True, "quant_train_renew_leaf": True},
+    ],
+)
+def test_max_delta_step(extra_params, rng_fixed_seed):
+    # the largest leaf values come from the continuous feature, the categorical one splits the rest of the data
+    x_cont = rng_fixed_seed.uniform(low=-1.0, high=1.0, size=300)
+    x_cat = rng_fixed_seed.integers(low=0, high=8, size=300)
+    X = np.column_stack([x_cont, x_cat])
+    y = np.where(np.abs(x_cont) > 0.8, 10.0 * np.sign(x_cont), 5.0 * (x_cat % 2))
+    params = {
+        "objective": "regression",
+        # make leaf values in the model exactly the values that max_delta_step limits
+        "boost_from_average": False,
+        "learning_rate": 1.0,
+        # allow categorical splits on this small dataset
+        "min_data_per_group": 1,
+        "deterministic": True,
+        "seed": 414,
+        "force_row_wise": True,
+        "num_thread": 1,
+        "verbose": -1,
+        **extra_params,
+    }
+
+    # quantized training on CUDA does not support categorical features
+    quantized = "use_quantized_grad" in extra_params
+
+    def _train(max_delta_step):
+        ds = lgb.Dataset(X, label=y, categorical_feature=[] if quantized else [1])
+        return lgb.train({**params, "max_delta_step": max_delta_step}, ds, num_boost_round=1)
+
+    def _check_tree(model, max_delta_step):
+        leaf_values, split_gains, split_features = [], [], set()
+
+        def _walk(node):
+            if "split_gain" in node:
+                split_gains.append(node["split_gain"])
+                split_features.add(node["split_feature"])
+                _walk(node["left_child"])
+                _walk(node["right_child"])
+            else:
+                leaf_values.append(abs(node["leaf_value"]))
+
+        _walk(model.dump_model()["tree_info"][0]["tree_structure"])
+        assert quantized or split_features == {0, 1}
+        # small tolerance because path_smooth averages limited values
+        assert max(leaf_values) <= max_delta_step + 1e-9
+        return max(leaf_values), sum(split_gains)
+
+    max_leaf_value, baseline_gain = _check_tree(_train(max_delta_step=0.0), np.inf)
+    max_delta_step = 0.95 * max_leaf_value
+    constrained_model = _train(max_delta_step)
+    _, constrained_gain = _check_tree(constrained_model, max_delta_step)
+    # gains must be computed from the limited leaf values, so they should be smaller in total
+    assert constrained_gain < 0.9999 * baseline_gain
+
+    # refit() with path_smooth can segfault on CPU
+    if "path_smooth" not in extra_params:
+        _check_tree(constrained_model.refit(X, y, decay_rate=0.0), max_delta_step)
+
+
 def test_trees_to_dataframe(rng):
     pytest.importorskip("pandas")
 
