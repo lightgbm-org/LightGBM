@@ -84,7 +84,7 @@ namespace LightGBM {
                                 (v2 - v1) +                                   \
                             v1);                                              \
     } else {                                                                  \
-      return static_cast<T>(v1);                                              \
+      return static_cast<T>(v2);                                              \
     }                                                                         \
   }\
 

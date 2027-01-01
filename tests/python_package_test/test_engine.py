@@ -204,6 +204,35 @@ def test_weighted_percentile_inside_label_range(objective):
         np.testing.assert_allclose(preds, 2.0 + 1.0 / 3.0, rtol=1e-6)
 
 
+@pytest.mark.skipif(
+    BuildInfo.has_cuda, reason="CUDA version has a different implementation of WeightedPercentileFun, not tested here"
+)
+@pytest.mark.parametrize(
+    ("objective", "y", "w", "expected"),
+    [
+        ("regression_l1", [10.0, 20.0, 30.0], [0.2, 0.6, 0.2], 20.0),
+        ("quantile", [10.0, 20.0, 30.0], [0.2, 0.6, 0.2], 20.0),
+        # MAPE weights each row by 1 / max(1, abs(label))
+        ("mape", [100.0, 110.0, 120.0, 130.0, 140.0], None, 120.0),
+    ],
+)
+def test_weighted_percentile_with_weights_below_one(objective, y, w, expected):
+    X = np.zeros((len(y), 1))
+    params = {
+        "objective": objective,
+        "verbose": -1,
+        "num_leaves": 2,
+        "min_data_in_leaf": 1,
+        "min_sum_hessian_in_leaf": 0.0,
+        "learning_rate": 1.0,
+    }
+    if objective == "quantile":
+        params["alpha"] = 0.5
+    train = lgb.Dataset(X, label=np.array(y), weight=w)
+    gbm = lgb.train(params, train, num_boost_round=1)
+    np.testing.assert_allclose(gbm.predict(X), expected, rtol=1e-6)
+
+
 @pytest.mark.parametrize(
     ("objective", "alpha"),
     # For L1 (median) and quantile (arbitrary percentile) objectives, in the CUDA build
