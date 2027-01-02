@@ -8,6 +8,7 @@
 
 #include <LightGBM/config.h>
 #include <LightGBM/meta.h>
+#include <LightGBM/utils/log.h>
 
 #include <string>
 #include <map>
@@ -123,6 +124,16 @@ class Boosting {
   * \param out_len length of returned score
   */
   virtual void GetPredictAt(int data_idx, double* result, int64_t* out_len) = 0;
+
+  /*!
+  * \brief Get out-of-bag predictions of the training data, only for boosting=rf with oob_prediction=true
+  * \param is_raw_score True to skip the transformation of the output by the objective function
+  * \param result used to store prediction result, should allocate memory (num_data * num_class) before call this function
+  * \param out_len length of returned score
+  */
+  virtual void GetOOBPredictAt(bool /*is_raw_score*/, double* /*result*/, int64_t* /*out_len*/) {
+    Log::Fatal("Out-of-bag predictions are only available for boosting=rf with oob_prediction=true");
+  }
 
   virtual int NumPredictOneRow(int start_iteration, int num_iteration, bool is_pred_leaf, bool is_pred_contrib) const = 0;
 

@@ -12,6 +12,7 @@
 #include <string>
 #include <cstdio>
 #include <fstream>
+#include <limits>
 #include <memory>
 #include <utility>
 #include <vector>
@@ -40,6 +41,7 @@ class RF : public GBDT {
       CHECK_EQ(config->data_sample_strategy, std::string("goss"));
     }
     GBDT::Init(config, train_data, objective_function, training_metrics);
+    InitOOB(config);
 
     if (num_init_iteration_ > 0) {
       for (int cur_tree_id = 0; cur_tree_id < num_tree_per_iteration_; ++cur_tree_id) {
@@ -175,16 +177,28 @@ class RF : public GBDT {
           MultiplyScore(cur_tree_id, 1.0 / (iter_ + num_init_iteration_ + 1));
         }
       }
+      // add the output of the tree to the rows that were not in its bag
+      if (oob_sum_ != nullptr) {
+        oob_sum_->AddScore(new_tree.get(), bag_data_indices.data() + bag_data_cnt, num_data_ - bag_data_cnt, cur_tree_id);
+      }
       // add model
       models_.push_back(std::move(new_tree));
     }
     // the new trees need RecomputeMaxDepth() before the next pred_contrib
     models_initialized_ = false;
+    if (oob_sum_ != nullptr) {
+      for (data_size_t i = bag_data_cnt; i < num_data_; ++i) {
+        ++oob_count_[bag_data_indices[i]];
+      }
+    }
     ++iter_;
     return false;
   }
 
   void RollbackOneIter() override {
+    if (oob_sum_ != nullptr) {
+      Log::Fatal("Rolling back an iteration is not supported when oob_prediction=true");
+    }
     if (iter_ <= 0) {
       return;
     }
@@ -224,12 +238,52 @@ class RF : public GBDT {
     }
   }
 
+  void GetOOBPredictAt(bool is_raw_score, double* out_result, int64_t* out_len) override {
+    if (oob_sum_ == nullptr) {
+      Log::Fatal("Out-of-bag predictions are not available: train with boosting=rf and oob_prediction=true");
+    }
+    *out_len = static_cast<int64_t>(num_data_) * num_class_;
+    std::vector<double> raw(num_class_), converted(num_class_);
+    for (data_size_t i = 0; i < num_data_; ++i) {
+      const int count = oob_count_[i];
+      for (int k = 0; k < num_class_; ++k) {
+        raw[k] = count > 0 ? oob_sum_->score()[static_cast<size_t>(k) * num_data_ + i] / count
+                           : std::numeric_limits<double>::quiet_NaN();
+      }
+      if (!is_raw_score) {
+        objective_function_->ConvertOutput(raw.data(), converted.data());
+        raw.swap(converted);
+      }
+      for (int k = 0; k < num_class_; ++k) {
+        out_result[static_cast<size_t>(k) * num_data_ + i] = raw[k];
+      }
+    }
+  }
+
   bool NeedAccuratePrediction() const override {
     // No early stopping for prediction
     return true;
   };
 
  private:
+  void InitOOB(const Config* config) {
+    if (!config->oob_prediction) {
+      return;
+    }
+    if (config->data_sample_strategy != "bagging" || config->bagging_by_query || config->device_type == "cuda") {
+      Log::Fatal("oob_prediction=true is not supported with GOSS, bagging_by_query=true or device_type=cuda");
+    }
+    if (config->bagging_freq <= 0 || config->bagging_fraction >= 1.0) {
+      Log::Fatal("oob_prediction=true requires bagging_freq > 0 and bagging_fraction < 1.0");
+    }
+    oob_sum_.reset(new ScoreUpdater(train_data_, num_tree_per_iteration_));
+    oob_count_.assign(num_data_, 0);
+  }
+
+  /*! \brief per row and class: sum of the outputs of the trees that did not see the row (empty unless oob_prediction) */
+  std::unique_ptr<ScoreUpdater> oob_sum_;
+  /*! \brief per row: number of trees that did not see the row */
+  std::vector<int> oob_count_;
   std::vector<score_t> tmp_grad_;
   std::vector<score_t> tmp_hess_;
   std::vector<double> init_scores_;

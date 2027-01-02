@@ -18,6 +18,7 @@ LGBM_BoosterGetLowerBoundValue
 LGBM_BoosterGetNumClasses
 LGBM_BoosterGetNumFeature
 LGBM_BoosterGetNumPredict
+LGBM_BoosterGetOOBPredict
 LGBM_BoosterGetPredict
 LGBM_BoosterGetUpperBoundValue
 LGBM_BoosterLoadModelFromString
