@@ -5257,6 +5257,21 @@ def test_train_valid_names_accepts_str_subclass():
     assert list(booster.best_score) == ["flamingo"]
 
 
+@pytest.mark.parametrize("valid_names", ["val", ["val"]])
+def test_train_uses_default_name_for_train_set_if_valid_names_is_too_short(valid_names):
+    X, y = make_synthetic_regression(n_samples=100, n_features=2)
+    train_set = lgb.Dataset(X, label=y)
+    valid_set = lgb.Dataset(X.copy(), label=y.copy())
+    booster = lgb.train(
+        {"objective": "regression", "verbosity": -1, "num_threads": 1},
+        train_set,
+        num_boost_round=1,
+        valid_sets=[valid_set, train_set],
+        valid_names=valid_names,
+    )
+    assert set(booster.best_score) == {"training", "val"}
+
+
 def test_train_raises_informative_error_for_params_of_wrong_type():
     X, y = make_synthetic_regression()
     params = {"num_leaves": "too-many"}
