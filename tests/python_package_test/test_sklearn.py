@@ -2130,7 +2130,7 @@ def test_classifier_accepts_single_column_pandas_eval_labels_without_warning(use
         with pytest.warns(LGBMDeprecationWarning, match="The argument 'eval_set' is deprecated"):
             model.fit(X, y, eval_set=[(X_valid, y_valid)])
     else:
-        model.fit(X, y, eval_X=(X_valid, X_valid), eval_y=(y_valid, y_valid))
+        model.fit(X, y, eval_X=(X_valid,), eval_y=(y_valid,))
 
     assert "valid_0" in model.evals_result_
 
