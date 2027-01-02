@@ -197,9 +197,10 @@ if [[ "${TASK}" != "cpp-tests" ]] && [[ "${TASK}" != "r-package" ]] && [[ "${TAS
             -o miniforge.sh \
             "https://github.com/conda-forge/miniforge/releases/latest/download/Miniforge3-$(uname)-${ARCH}.sh"
         sh miniforge.sh -b -p "${CONDA}"
+    else
+        conda update -q -y conda
     fi
     conda config --set always_yes yes --set changeps1 no
-    conda update -q -y conda
 
     # print output of 'conda info', to help in submitting bug reports
     echo "conda info:"
