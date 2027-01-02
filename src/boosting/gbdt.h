@@ -279,9 +279,11 @@ class GBDT : public GBDTBase {
   * \param num_iteration number of used iterations
   * \param is_pred_leaf True if predicting leaf index
   * \param is_pred_contrib True if predicting feature contribution
+  * \param is_pred_interactions True if predicting SHAP interaction values
   * \return number of prediction
   */
-  inline int NumPredictOneRow(int start_iteration, int num_iteration, bool is_pred_leaf, bool is_pred_contrib) const override {
+  inline int NumPredictOneRow(int start_iteration, int num_iteration, bool is_pred_leaf, bool is_pred_contrib,
+                              bool is_pred_interactions) const override {
     int num_pred_in_one_row = num_class_;
     if (is_pred_leaf) {
       int max_iteration = GetCurrentIteration();
@@ -294,6 +296,8 @@ class GBDT : public GBDTBase {
       }
     } else if (is_pred_contrib) {
       num_pred_in_one_row = num_tree_per_iteration_ * (max_feature_idx_ + 2);  // +1 for 0-based indexing, +1 for baseline
+    } else if (is_pred_interactions) {
+      num_pred_in_one_row = num_tree_per_iteration_ * (max_feature_idx_ + 2) * (max_feature_idx_ + 2);
     }
     return num_pred_in_one_row;
   }
@@ -318,6 +322,8 @@ class GBDT : public GBDTBase {
 
   void PredictContribByMap(const std::unordered_map<int, double>& features,
                            std::vector<std::unordered_map<int, double>>* output) const override;
+
+  void PredictInteractions(const double* features, double* output) const override;
 
   /*!
   * \brief Dump model to json format string

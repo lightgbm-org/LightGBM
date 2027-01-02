@@ -915,6 +915,7 @@ def _predict_part(
     pred_proba: bool,
     pred_leaf: bool,
     pred_contrib: bool,
+    pred_interactions: bool,
     **kwargs: Any,
 ) -> _DaskPart:
     result: _DaskPart
@@ -926,6 +927,7 @@ def _predict_part(
             raw_score=raw_score,
             pred_leaf=pred_leaf,
             pred_contrib=pred_contrib,
+            pred_interactions=pred_interactions,
             **kwargs,
         )
     else:
@@ -934,6 +936,7 @@ def _predict_part(
             raw_score=raw_score,
             pred_leaf=pred_leaf,
             pred_contrib=pred_contrib,
+            pred_interactions=pred_interactions,
             **kwargs,
         )
 
@@ -948,7 +951,9 @@ def _predict_part(
             "If you're seeing this message, it's a bug in lightgbm. Please report it at https://github.com/lightgbm-org/LightGBM/issues."
         )
         assert hasattr(result, "shape"), error_msg
-        if len(result.shape) == 2:
+        if len(result.shape) > 2:
+            result = pd_DataFrame(np.reshape(result, (-1, result.shape[-1])))
+        elif len(result.shape) == 2:
             result = pd_DataFrame(result, index=part.index)
         else:
             result = pd_Series(result, index=part.index, name="predictions")
@@ -965,6 +970,7 @@ def _predict(
     pred_proba: bool = False,
     pred_leaf: bool = False,
     pred_contrib: bool = False,
+    pred_interactions: bool = False,
     **kwargs: Any,
 ) -> Union["dask.array.Array", List["dask.array.Array"]]:
     """Inner predict routine.
@@ -985,6 +991,8 @@ def _predict(
         Whether to predict leaf index.
     pred_contrib : bool, optional (default=False)
         Whether to predict feature contributions.
+    pred_interactions : bool, optional (default=False)
+        Whether to predict SHAP interaction values.
     **kwargs
         Other parameters passed to ``predict`` or ``predict_proba`` method.
 
@@ -996,6 +1004,8 @@ def _predict(
         If ``pred_leaf=True``, the predicted leaf of every tree for each sample.
     X_SHAP_values : Dask Array of shape = [n_samples, n_features + 1] or shape = [n_samples, (n_features + 1) * n_classes] or (if multi-class and using sparse inputs) a list of ``n_classes`` Dask Arrays of shape = [n_samples, n_features + 1]
         If ``pred_contrib=True``, the feature contributions for each sample.
+    X_SHAP_interaction_values : Dask Array of shape = [n_samples, n_features + 1, n_features + 1] or shape = [n_samples, n_classes, n_features + 1, n_features + 1]
+        If ``pred_interactions=True``, the SHAP interaction values for each sample.
     """  # noqa: DOC105
     if not all((PANDAS_INSTALLED, SKLEARN_INSTALLED)):
         raise LightGBMError("pandas and scikit-learn are required for lightgbm.dask")
@@ -1018,15 +1028,32 @@ def _predict(
             pred_proba=pred_proba,
             pred_leaf=pred_leaf,
             pred_contrib=pred_contrib,
+            pred_interactions=pred_interactions,
             **kwargs,
         )
-        return data.map_partitions(predict_fn).values
+        preds = data.map_partitions(predict_fn).values
+        if pred_interactions:
+            # each partition holds one row per feature of every sample, see _predict_part()
+            num_cols = model.n_features_ + 1
+            num_classes = model.booster_.num_model_per_iteration()
+            if num_classes > 1:
+                shape: Tuple[int, ...] = (-1, num_classes, num_cols, num_cols)
+            else:
+                shape = (-1, num_cols, num_cols)
+            preds = preds.map_blocks(
+                np.reshape,
+                shape,
+                chunks=(preds.chunks[0],) + shape[1:],
+                new_axis=list(range(2, len(shape))),
+                dtype=preds.dtype,
+            )
+        return preds
     elif isinstance(data, dask.array.Array):
         # for multi-class classification with sparse matrices, pred_contrib predictions
         # are returned as a list of sparse matrices (one per class)
         num_classes = model._n_classes
 
-        if num_classes > 2 and pred_contrib and isinstance(data._meta, ss.spmatrix):
+        if num_classes > 2 and pred_contrib and not pred_interactions and isinstance(data._meta, ss.spmatrix):
             predict_function = partial(
                 _predict_part,
                 model=model,
@@ -1034,6 +1061,7 @@ def _predict(
                 pred_proba=pred_proba,
                 pred_leaf=False,
                 pred_contrib=True,
+                pred_interactions=False,
                 **kwargs,
             )
 
@@ -1096,13 +1124,16 @@ def _predict(
             pred_proba=pred_proba,
             pred_leaf=pred_leaf,
             pred_contrib=pred_contrib,
+            pred_interactions=pred_interactions,
             **kwargs,
         )
         pred_row = predict_fn(data_row)  # type: ignore[misc]
         chunks: Tuple[int, ...] = (data.chunks[0],)
-        map_blocks_kwargs = {}
+        map_blocks_kwargs: Dict[str, Any] = {}
         if len(pred_row.shape) > 1:
-            chunks += (pred_row.shape[1],)
+            chunks += pred_row.shape[1:]
+            # pred_interactions adds dimensions after the columns
+            map_blocks_kwargs["new_axis"] = list(range(2, len(pred_row.shape)))
         else:
             map_blocks_kwargs["drop_axis"] = 1
         return data.map_blocks(
@@ -1552,6 +1583,7 @@ class DaskLGBMClassifier(LGBMClassifier, _DaskLGBMModel):
         pred_leaf: bool = False,
         pred_contrib: bool = False,
         validate_features: bool = False,
+        pred_interactions: bool = False,
         **kwargs: Any,
     ) -> "dask.array.Array":
         """
@@ -1579,7 +1611,6 @@ class DaskLGBMClassifier(LGBMClassifier, _DaskLGBMModel):
             .. note::
 
                 If you want to get more explanations for your model's predictions using SHAP values,
-                like SHAP interaction values,
                 you can install the shap package (https://github.com/slundberg/shap).
                 Note that unlike the shap package, with ``pred_contrib`` we return a matrix with an extra
                 column, where the last column is the expected value.
@@ -1589,6 +1620,19 @@ class DaskLGBMClassifier(LGBMClassifier, _DaskLGBMModel):
         validate_features : bool, optional (default=False)
             If True, ensure that the features used to predict match the ones used to train.
             Used only if data is a DataFrame (pandas DataFrame, pyarrow Table or polars DataFrame).
+        pred_interactions : bool, optional (default=False)
+            Whether to predict SHAP interaction values.
+
+            .. note::
+
+                Each observation gets one matrix (one per class for multi-class models), with one row
+                and one column per feature. Unlike the shap package, we include an extra row
+                and column and store the expected value at ``matrix[-1, -1]``.
+                Summing each feature's row gives its Shapley value
+                (as returned by ``predict(X, pred_contrib=True)``).
+
+            .. versionadded:: 4.8.0
+
         **kwargs
             Other parameters for the prediction.
 
@@ -1600,6 +1644,8 @@ class DaskLGBMClassifier(LGBMClassifier, _DaskLGBMModel):
             If ``pred_leaf=True``, the predicted leaf of every tree for each sample.
         X_SHAP_values : Dask Array of shape = [n_samples, n_features + 1] or shape = [n_samples, (n_features + 1) * n_classes] or (if multi-class and using sparse inputs) a list of ``n_classes`` Dask Arrays of shape = [n_samples, n_features + 1]
             If ``pred_contrib=True``, the feature contributions for each sample.
+        X_SHAP_interaction_values : Dask Array of shape = [n_samples, n_features + 1, n_features + 1] or shape = [n_samples, n_classes, n_features + 1, n_features + 1]
+            If ``pred_interactions=True``, the SHAP interaction values for each sample.
         """  # noqa: DOC105
         return _predict(
             model=self.to_local(),
@@ -1611,6 +1657,7 @@ class DaskLGBMClassifier(LGBMClassifier, _DaskLGBMModel):
             pred_leaf=pred_leaf,
             pred_contrib=pred_contrib,
             validate_features=validate_features,
+            pred_interactions=pred_interactions,
             **kwargs,
         )
 
@@ -1623,6 +1670,7 @@ class DaskLGBMClassifier(LGBMClassifier, _DaskLGBMModel):
         pred_leaf: bool = False,
         pred_contrib: bool = False,
         validate_features: bool = False,
+        pred_interactions: bool = False,
         **kwargs: Any,
     ) -> "dask.array.Array":
         """
@@ -1650,7 +1698,6 @@ class DaskLGBMClassifier(LGBMClassifier, _DaskLGBMModel):
             .. note::
 
                 If you want to get more explanations for your model's predictions using SHAP values,
-                like SHAP interaction values,
                 you can install the shap package (https://github.com/slundberg/shap).
                 Note that unlike the shap package, with ``pred_contrib`` we return a matrix with an extra
                 column, where the last column is the expected value.
@@ -1660,6 +1707,19 @@ class DaskLGBMClassifier(LGBMClassifier, _DaskLGBMModel):
         validate_features : bool, optional (default=False)
             If True, ensure that the features used to predict match the ones used to train.
             Used only if data is a DataFrame (pandas DataFrame, pyarrow Table or polars DataFrame).
+        pred_interactions : bool, optional (default=False)
+            Whether to predict SHAP interaction values.
+
+            .. note::
+
+                Each observation gets one matrix (one per class for multi-class models), with one row
+                and one column per feature. Unlike the shap package, we include an extra row
+                and column and store the expected value at ``matrix[-1, -1]``.
+                Summing each feature's row gives its Shapley value
+                (as returned by ``predict(X, pred_contrib=True)``).
+
+            .. versionadded:: 4.8.0
+
         **kwargs
             Other parameters for the prediction.
 
@@ -1671,6 +1731,8 @@ class DaskLGBMClassifier(LGBMClassifier, _DaskLGBMModel):
             If ``pred_leaf=True``, the predicted leaf of every tree for each sample.
         X_SHAP_values : Dask Array of shape = [n_samples, n_features + 1] or shape = [n_samples, (n_features + 1) * n_classes] or (if multi-class and using sparse inputs) a list of ``n_classes`` Dask Arrays of shape = [n_samples, n_features + 1]
             If ``pred_contrib=True``, the feature contributions for each sample.
+        X_SHAP_interaction_values : Dask Array of shape = [n_samples, n_features + 1, n_features + 1] or shape = [n_samples, n_classes, n_features + 1, n_features + 1]
+            If ``pred_interactions=True``, the SHAP interaction values for each sample.
         """  # noqa: DOC105
         return _predict(
             model=self.to_local(),
@@ -1683,6 +1745,7 @@ class DaskLGBMClassifier(LGBMClassifier, _DaskLGBMModel):
             pred_leaf=pred_leaf,
             pred_contrib=pred_contrib,
             validate_features=validate_features,
+            pred_interactions=pred_interactions,
             **kwargs,
         )
 
@@ -2033,6 +2096,7 @@ class DaskLGBMRegressor(LGBMRegressor, _DaskLGBMModel):
         pred_leaf: bool = False,
         pred_contrib: bool = False,
         validate_features: bool = False,
+        pred_interactions: bool = False,
         **kwargs: Any,
     ) -> "dask.array.Array":
         """
@@ -2060,7 +2124,6 @@ class DaskLGBMRegressor(LGBMRegressor, _DaskLGBMModel):
             .. note::
 
                 If you want to get more explanations for your model's predictions using SHAP values,
-                like SHAP interaction values,
                 you can install the shap package (https://github.com/slundberg/shap).
                 Note that unlike the shap package, with ``pred_contrib`` we return a matrix with an extra
                 column, where the last column is the expected value.
@@ -2070,6 +2133,19 @@ class DaskLGBMRegressor(LGBMRegressor, _DaskLGBMModel):
         validate_features : bool, optional (default=False)
             If True, ensure that the features used to predict match the ones used to train.
             Used only if data is a DataFrame (pandas DataFrame, pyarrow Table or polars DataFrame).
+        pred_interactions : bool, optional (default=False)
+            Whether to predict SHAP interaction values.
+
+            .. note::
+
+                Each observation gets one matrix (one per class for multi-class models), with one row
+                and one column per feature. Unlike the shap package, we include an extra row
+                and column and store the expected value at ``matrix[-1, -1]``.
+                Summing each feature's row gives its Shapley value
+                (as returned by ``predict(X, pred_contrib=True)``).
+
+            .. versionadded:: 4.8.0
+
         **kwargs
             Other parameters for the prediction.
 
@@ -2081,6 +2157,8 @@ class DaskLGBMRegressor(LGBMRegressor, _DaskLGBMModel):
             If ``pred_leaf=True``, the predicted leaf of every tree for each sample.
         X_SHAP_values : Dask Array of shape = [n_samples, n_features + 1]
             If ``pred_contrib=True``, the feature contributions for each sample.
+        X_SHAP_interaction_values : Dask Array of shape = [n_samples, n_features + 1, n_features + 1]
+            If ``pred_interactions=True``, the SHAP interaction values for each sample.
         """  # noqa: DOC105
         return _predict(
             model=self.to_local(),
@@ -2092,6 +2170,7 @@ class DaskLGBMRegressor(LGBMRegressor, _DaskLGBMModel):
             pred_leaf=pred_leaf,
             pred_contrib=pred_contrib,
             validate_features=validate_features,
+            pred_interactions=pred_interactions,
             **kwargs,
         )
 
@@ -2465,6 +2544,7 @@ class DaskLGBMRanker(LGBMRanker, _DaskLGBMModel):
         pred_leaf: bool = False,
         pred_contrib: bool = False,
         validate_features: bool = False,
+        pred_interactions: bool = False,
         **kwargs: Any,
     ) -> "dask.array.Array":
         """
@@ -2492,7 +2572,6 @@ class DaskLGBMRanker(LGBMRanker, _DaskLGBMModel):
             .. note::
 
                 If you want to get more explanations for your model's predictions using SHAP values,
-                like SHAP interaction values,
                 you can install the shap package (https://github.com/slundberg/shap).
                 Note that unlike the shap package, with ``pred_contrib`` we return a matrix with an extra
                 column, where the last column is the expected value.
@@ -2502,6 +2581,19 @@ class DaskLGBMRanker(LGBMRanker, _DaskLGBMModel):
         validate_features : bool, optional (default=False)
             If True, ensure that the features used to predict match the ones used to train.
             Used only if data is a DataFrame (pandas DataFrame, pyarrow Table or polars DataFrame).
+        pred_interactions : bool, optional (default=False)
+            Whether to predict SHAP interaction values.
+
+            .. note::
+
+                Each observation gets one matrix (one per class for multi-class models), with one row
+                and one column per feature. Unlike the shap package, we include an extra row
+                and column and store the expected value at ``matrix[-1, -1]``.
+                Summing each feature's row gives its Shapley value
+                (as returned by ``predict(X, pred_contrib=True)``).
+
+            .. versionadded:: 4.8.0
+
         **kwargs
             Other parameters for the prediction.
 
@@ -2513,6 +2605,8 @@ class DaskLGBMRanker(LGBMRanker, _DaskLGBMModel):
             If ``pred_leaf=True``, the predicted leaf of every tree for each sample.
         X_SHAP_values : Dask Array of shape = [n_samples, n_features + 1]
             If ``pred_contrib=True``, the feature contributions for each sample.
+        X_SHAP_interaction_values : Dask Array of shape = [n_samples, n_features + 1, n_features + 1]
+            If ``pred_interactions=True``, the SHAP interaction values for each sample.
         """  # noqa: DOC105
         return _predict(
             model=self.to_local(),
@@ -2524,6 +2618,7 @@ class DaskLGBMRanker(LGBMRanker, _DaskLGBMModel):
             pred_leaf=pred_leaf,
             pred_contrib=pred_contrib,
             validate_features=validate_features,
+            pred_interactions=pred_interactions,
             **kwargs,
         )
 

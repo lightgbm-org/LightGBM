@@ -82,8 +82,12 @@ test_that("start_iteration works correctly", {
     expect_true(.is_Booster(bst))
     pred1 <- predict(bst, newdata = test$data, type = "raw")
     pred_contrib1 <- predict(bst, test$data, type = "contrib")
+    # with 126 features, the interaction values of all rows would need too much memory
+    X_few_rows <- test$data[1L:5L, ]
+    pred_interaction1 <- predict(bst, X_few_rows, type = "interaction")
     pred2 <- rep(0.0, length(pred1))
     pred_contrib2 <- rep(0.0, length(pred2))
+    pred_interaction2 <- rep(0.0, length(pred_interaction1))
     step <- 11L
     end_iter <- 49L
     if (bst$best_iter != -1L) {
@@ -102,11 +106,18 @@ test_that("start_iteration works correctly", {
             , num_iteration = n_iter
             , predcontrib = TRUE
         )
+        inc_pred_interaction <- bst$predict(X_few_rows
+            , start_iteration = start_iter
+            , num_iteration = n_iter
+            , predinteraction = TRUE
+        )
         pred2 <- pred2 + inc_pred
         pred_contrib2 <- pred_contrib2 + inc_pred_contrib
+        pred_interaction2 <- pred_interaction2 + inc_pred_interaction
     }
     expect_equal(pred2, pred1)
     expect_equal(pred_contrib2, pred_contrib1)
+    expect_equal(pred_interaction2, pred_interaction1)
 
     pred_leaf1 <- predict(bst, test$data, type = "leaf")
     pred_leaf2 <- predict(bst, test$data, start_iteration = 0L, num_iteration = end_iter + 1L, type = "leaf")
@@ -385,6 +396,59 @@ test_that("feature contributions of a binary classifier sum to the raw score", {
   expect_equal(predict(bst, X, type = "raw"), rowSums(preds_contrib))
 })
 
+test_that("SHAP interaction values of a regression model sum to the feature contributions", {
+  data(mtcars)
+  X <- as.matrix(mtcars[, which(names(mtcars) != "mpg")])
+  y <- as.numeric(mtcars[, "mpg"])
+  bst <- lgb.train(
+    data = lgb.Dataset(X, label = y, params = list(min_data_in_bin = 1L))
+    , params = list(
+      objective = "regression"
+      , min_data_in_leaf = 1L
+      , num_threads = .LGB_MAX_THREADS
+    )
+    , nrounds = 10L
+    , verbose = .LGB_VERBOSITY
+  )
+
+  preds_interaction <- predict(bst, X, type = "interaction")
+  num_features <- ncol(X)
+  expect_equal(dim(preds_interaction), c(nrow(X), num_features + 1L, num_features + 1L))
+  # both halves of an interaction are equal
+  expect_equal(preds_interaction, aperm(preds_interaction, c(1L, 3L, 2L)))
+  # the last row and column only contain the base value
+  shap_base_value <- unname(preds_interaction[, num_features + 1L, num_features + 1L])
+  expect_equal(shap_base_value, rep(mean(y), nrow(X)))
+  expect_true(all(preds_interaction[, num_features + 1L, seq_len(num_features)] == 0.0))
+  expect_true(all(preds_interaction[, seq_len(num_features), num_features + 1L] == 0.0))
+  # each row of the matrix sums to the contribution of its feature, and the whole matrix to the prediction
+  expect_equal(rowSums(preds_interaction, dims = 2L), predict(bst, X, type = "contrib"))
+  expect_equal(rowSums(preds_interaction), predict(bst, X))
+
+  # should get the same results from Booster$predict() method
+  expect_equal(bst$predict(X, predinteraction = TRUE), preds_interaction)
+})
+
+test_that("SHAP interaction values of a binary classifier sum to the raw score", {
+  data(agaricus.train, package = "lightgbm")
+  data(agaricus.test, package = "lightgbm")
+  bst <- lgb.train(
+    data = lgb.Dataset(agaricus.train$data, label = agaricus.train$label)
+    , params = list(
+      objective = "binary"
+      , num_threads = .LGB_MAX_THREADS
+    )
+    , nrounds = 5L
+    , verbose = .LGB_VERBOSITY
+  )
+  # with 126 features, the interaction values of all rows would need too much memory
+  X <- as.matrix(agaricus.test$data[1L:20L, ])
+  preds_interaction <- predict(bst, X, type = "interaction")
+  expect_equal(dim(preds_interaction), c(nrow(X), ncol(X) + 1L, ncol(X) + 1L))
+  expect_equal(rowSums(preds_interaction, dims = 2L), predict(bst, X, type = "contrib"))
+  expect_equal(rowSums(preds_interaction), predict(bst, X, type = "raw"))
+})
+
 .expect_has_row_names <- function(pred, X) {
     if (is.vector(pred)) {
         rnames <- names(pred)
@@ -416,6 +480,9 @@ test_that("feature contributions of a binary classifier sum to the raw score", {
     .expect_has_row_names(pred, X)
     pred <- predict(bst, X, type = "contrib")
     .expect_has_row_names(pred, X)
+    # only a few rows, because interaction values need a lot of memory
+    pred <- predict(bst, X[1L:5L, ], type = "interaction")
+    .expect_has_row_names(pred, X[1L:5L, ])
 
     # dense matrix without row names
     Xcopy <- X
@@ -435,6 +502,10 @@ test_that("feature contributions of a binary classifier sum to the raw score", {
     .expect_has_row_names(pred, Xcsc)
     pred <- predict(bst, as(Xcsc, "RsparseMatrix"), type = "contrib")
     .expect_has_row_names(pred, Xcsc)
+    pred <- predict(bst, Xcsc[1L:5L, ], type = "interaction")
+    .expect_has_row_names(pred, Xcsc[1L:5L, ])
+    pred <- predict(bst, as(Xcsc[1L:5L, ], "RsparseMatrix"), type = "interaction")
+    .expect_has_row_names(pred, Xcsc[1L:5L, ])
 
     # sparse matrix without row names
     Xcopy <- Xcsc
@@ -685,6 +756,48 @@ test_that("Fast-predict configuration does not block other prediction types", {
     expect_equal(pred11_w_config, pred_all[11L])
     expect_equal(pred1_leaf_w_config, pred_all_leaf[1L, , drop = FALSE])
     expect_equal(pred11_leaf_w_config, pred_all_leaf[11L, , drop = FALSE])
+})
+
+test_that("Single-row feature contributions and SHAP interaction values are identical to multi-row ones", {
+    data(mtcars)
+    X <- as.matrix(mtcars[, -1L])
+    y <- mtcars[, 1L]
+    train_model <- function() {
+        lgb.train(
+          params = list(min_data_in_leaf = 2L, num_threads = .LGB_MAX_THREADS)
+         , data = lgb.Dataset(X, label = y, params = list(max_bin = 5L))
+         , obj = "regression"
+         , nrounds = 5L
+         , verbose = -1L
+        )
+    }
+
+    model <- train_model()
+    pred <- predict(model, X)[11L]
+    pred_contrib <- predict(model, X, type = "contrib")[11L, , drop = FALSE]
+    pred_interaction <- predict(model, X, type = "interaction")[11L, , , drop = FALSE]
+
+    # dense input
+    x11 <- X[11L, , drop = FALSE]
+    expect_equal(predict(model, x11, type = "contrib"), pred_contrib)
+    expect_equal(predict(model, x11, type = "interaction"), pred_interaction)
+
+    # sparse input
+    x11_csr <- as(x11, "RsparseMatrix")
+    expect_equal(as.matrix(predict(model, x11_csr, type = "contrib")), pred_contrib)
+    expect_equal(as.numeric(predict(model, x11_csr, type = "interaction")), as.numeric(pred_interaction))
+    x11_spv <- as(x11, "sparseVector")
+    expect_equal(as.numeric(predict(model, x11_spv, type = "contrib")), as.numeric(pred_contrib))
+    expect_equal(as.numeric(predict(model, x11_spv, type = "interaction")), as.numeric(pred_interaction))
+
+    # a fast-predict configuration for one type should not change the results of any type
+    for (configured_type in c("response", "contrib", "interaction")) {
+        model <- train_model()
+        lgb.configure_fast_predict(model, type = configured_type)
+        expect_equal(predict(model, x11), pred)
+        expect_equal(predict(model, x11, type = "contrib"), pred_contrib)
+        expect_equal(predict(model, x11, type = "interaction"), pred_interaction)
+    }
 })
 
 test_that("predict type='class' returns predicted class for classification objectives", {

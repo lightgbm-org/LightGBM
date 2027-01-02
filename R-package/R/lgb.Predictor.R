@@ -69,7 +69,8 @@ Predictor <- R6::R6Class(
                        rawscore = FALSE,
                        predleaf = FALSE,
                        predcontrib = FALSE,
-                       header = FALSE) {
+                       header = FALSE,
+                       predinteraction = FALSE) {
 
       # Check if number of iterations is existing - if not, then set it to -1 (use all)
       if (is.null(num_iteration)) {
@@ -98,6 +99,7 @@ Predictor <- R6::R6Class(
           , as.integer(rawscore)
           , as.integer(predleaf)
           , as.integer(predcontrib)
+          , as.integer(predinteraction)
           , as.integer(start_iteration)
           , as.integer(num_iteration)
           , private$params
@@ -222,7 +224,7 @@ Predictor <- R6::R6Class(
           num_row <- 1L
         }
 
-        npred <- 0L
+        npred <- numeric(1L)
 
         # Check number of predictions to do
         .Call(
@@ -232,6 +234,7 @@ Predictor <- R6::R6Class(
           , as.integer(rawscore)
           , as.integer(predleaf)
           , as.integer(predcontrib)
+          , as.integer(predinteraction)
           , as.integer(start_iteration)
           , as.integer(num_iteration)
           , npred
@@ -255,6 +258,7 @@ Predictor <- R6::R6Class(
               , rawscore = rawscore
               , predleaf = predleaf
               , predcontrib = predcontrib
+              , predinteraction = predinteraction
               , start_iteration = start_iteration
               , num_iteration = num_iteration
             )
@@ -274,6 +278,7 @@ Predictor <- R6::R6Class(
                 , rawscore
                 , predleaf
                 , predcontrib
+                , predinteraction
                 , start_iteration
                 , num_iteration
                 , private$params
@@ -291,6 +296,7 @@ Predictor <- R6::R6Class(
               , as.integer(rawscore)
               , as.integer(predleaf)
               , as.integer(predcontrib)
+              , as.integer(predinteraction)
               , as.integer(start_iteration)
               , as.integer(num_iteration)
               , private$params
@@ -307,6 +313,7 @@ Predictor <- R6::R6Class(
                 , rawscore = rawscore
                 , predleaf = predleaf
                 , predcontrib = predcontrib
+                , predinteraction = predinteraction
                 , start_iteration = start_iteration
                 , num_iteration = num_iteration
               )
@@ -339,6 +346,7 @@ Predictor <- R6::R6Class(
               , as.integer(rawscore)
               , as.integer(predleaf)
               , as.integer(predcontrib)
+              , as.integer(predinteraction)
               , start_iteration
               , num_iteration
               , private$params
@@ -364,6 +372,7 @@ Predictor <- R6::R6Class(
                 , rawscore = rawscore
                 , predleaf = predleaf
                 , predcontrib = predcontrib
+                , predinteraction = predinteraction
                 , start_iteration = start_iteration
                 , num_iteration = num_iteration
               )
@@ -390,6 +399,7 @@ Predictor <- R6::R6Class(
                 , as.integer(rawscore)
                 , as.integer(predleaf)
                 , as.integer(predcontrib)
+                , as.integer(predinteraction)
                 , start_iteration
                 , num_iteration
                 , private$params
@@ -409,6 +419,7 @@ Predictor <- R6::R6Class(
               , as.integer(rawscore)
               , as.integer(predleaf)
               , as.integer(predcontrib)
+              , as.integer(predinteraction)
               , start_iteration
               , num_iteration
               , private$params
@@ -434,6 +445,7 @@ Predictor <- R6::R6Class(
             , as.integer(rawscore)
             , as.integer(predleaf)
             , as.integer(predcontrib)
+            , as.integer(predinteraction)
             , as.integer(start_iteration)
             , as.integer(num_iteration)
             , private$params
@@ -461,7 +473,21 @@ Predictor <- R6::R6Class(
       npred_per_case <- length(preds) / num_row
 
       # Data reshaping
-      if (npred_per_case > 1L || predleaf || predcontrib) {
+      if (predinteraction) {
+        # one square matrix per row and class
+        num_class <- integer(1L)
+        .Call(LGBM_BoosterGetNumClasses_R, private$handle, num_class)
+        num_columns <- .Call(LGBM_BoosterGetNumFeature_R, private$handle) + 1L
+        # The C++ side returns a flat vector in row-major order, with the dimensions
+        # [rows, (classes,) features + 1, features + 1]. R arrays are column-major, so the
+        # dimensions are assigned in reverse order here and aperm() then reverses them.
+        if (num_class > 1L) {
+          dim(preds) <- c(num_columns, num_columns, num_class, num_row)
+        } else {
+          dim(preds) <- c(num_columns, num_columns, num_row)
+        }
+        preds <- aperm(preds)
+      } else if (npred_per_case > 1L || predleaf || predcontrib) {
         preds <- matrix(preds, ncol = npred_per_case, byrow = TRUE)
       }
 
@@ -487,6 +513,7 @@ Predictor <- R6::R6Class(
                                                    rawscore,
                                                    predleaf,
                                                    predcontrib,
+                                                   predinteraction,
                                                    start_iteration,
                                                    num_iteration) {
 
@@ -509,6 +536,7 @@ Predictor <- R6::R6Class(
         private$fast_predict_config$rawscore == rawscore &&
         private$fast_predict_config$predleaf == predleaf &&
         private$fast_predict_config$predcontrib == predcontrib &&
+        private$fast_predict_config$predinteraction == predinteraction &&
         .equal_or_both_null(private$fast_predict_config$start_iteration, start_iteration) &&
         .equal_or_both_null(private$fast_predict_config$num_iteration, num_iteration)
       )

@@ -910,7 +910,7 @@ SEXP LGBM_BoosterGetPredict_R(SEXP handle,
   R_API_END();
 }
 
-int GetPredictType(SEXP is_rawscore, SEXP is_leafidx, SEXP is_predcontrib) {
+int GetPredictType(SEXP is_rawscore, SEXP is_leafidx, SEXP is_predcontrib, SEXP is_predinteraction) {
   int pred_type = C_API_PREDICT_NORMAL;
   if (Rf_asInteger(is_rawscore)) {
     pred_type = C_API_PREDICT_RAW_SCORE;
@@ -921,6 +921,9 @@ int GetPredictType(SEXP is_rawscore, SEXP is_leafidx, SEXP is_predcontrib) {
   if (Rf_asInteger(is_predcontrib)) {
     pred_type = C_API_PREDICT_CONTRIB;
   }
+  if (Rf_asInteger(is_predinteraction)) {
+    pred_type = C_API_PREDICT_INTERACTIONS;
+  }
   return pred_type;
 }
 
@@ -930,6 +933,7 @@ SEXP LGBM_BoosterPredictForFile_R(SEXP handle,
   SEXP is_rawscore,
   SEXP is_leafidx,
   SEXP is_predcontrib,
+  SEXP is_predinteraction,
   SEXP start_iteration,
   SEXP num_iteration,
   SEXP parameter,
@@ -939,7 +943,7 @@ SEXP LGBM_BoosterPredictForFile_R(SEXP handle,
   const char* data_filename_ptr = CHAR(Rf_protect(Rf_asChar(data_filename)));
   const char* parameter_ptr = CHAR(Rf_protect(Rf_asChar(parameter)));
   const char* result_filename_ptr = CHAR(Rf_protect(Rf_asChar(result_filename)));
-  int pred_type = GetPredictType(is_rawscore, is_leafidx, is_predcontrib);
+  int pred_type = GetPredictType(is_rawscore, is_leafidx, is_predcontrib, is_predinteraction);
   CHECK_CALL(LGBM_BoosterPredictForFile(R_ExternalPtrAddr(handle), data_filename_ptr,
     Rf_asInteger(data_has_header), pred_type, Rf_asInteger(start_iteration), Rf_asInteger(num_iteration), parameter_ptr,
     result_filename_ptr));
@@ -953,16 +957,17 @@ SEXP LGBM_BoosterCalcNumPredict_R(SEXP handle,
   SEXP is_rawscore,
   SEXP is_leafidx,
   SEXP is_predcontrib,
+  SEXP is_predinteraction,
   SEXP start_iteration,
   SEXP num_iteration,
   SEXP out_len) {
   R_API_BEGIN();
   _AssertBoosterHandleNotNull(handle);
-  int pred_type = GetPredictType(is_rawscore, is_leafidx, is_predcontrib);
+  int pred_type = GetPredictType(is_rawscore, is_leafidx, is_predcontrib, is_predinteraction);
   int64_t len = 0;
   CHECK_CALL(LGBM_BoosterCalcNumPredict(R_ExternalPtrAddr(handle), Rf_asInteger(num_row),
     pred_type, Rf_asInteger(start_iteration), Rf_asInteger(num_iteration), &len));
-  INTEGER(out_len)[0] = static_cast<int>(len);
+  REAL(out_len)[0] = static_cast<double>(len);
   return R_NilValue;
   R_API_END();
 }
@@ -977,13 +982,14 @@ SEXP LGBM_BoosterPredictForCSC_R(SEXP handle,
   SEXP is_rawscore,
   SEXP is_leafidx,
   SEXP is_predcontrib,
+  SEXP is_predinteraction,
   SEXP start_iteration,
   SEXP num_iteration,
   SEXP parameter,
   SEXP out_result) {
   R_API_BEGIN();
   _AssertBoosterHandleNotNull(handle);
-  int pred_type = GetPredictType(is_rawscore, is_leafidx, is_predcontrib);
+  int pred_type = GetPredictType(is_rawscore, is_leafidx, is_predcontrib, is_predinteraction);
   const int* p_indptr = INTEGER(indptr);
   const int32_t* p_indices = reinterpret_cast<const int32_t*>(INTEGER(indices));
   const double* p_data = REAL(data);
@@ -1010,13 +1016,14 @@ SEXP LGBM_BoosterPredictForCSR_R(SEXP handle,
   SEXP is_rawscore,
   SEXP is_leafidx,
   SEXP is_predcontrib,
+  SEXP is_predinteraction,
   SEXP start_iteration,
   SEXP num_iteration,
   SEXP parameter,
   SEXP out_result) {
   R_API_BEGIN();
   _AssertBoosterHandleNotNull(handle);
-  int pred_type = GetPredictType(is_rawscore, is_leafidx, is_predcontrib);
+  int pred_type = GetPredictType(is_rawscore, is_leafidx, is_predcontrib, is_predinteraction);
   const char* parameter_ptr = CHAR(Rf_protect(Rf_asChar(parameter)));
   int64_t out_len;
   CHECK_CALL(LGBM_BoosterPredictForCSR(R_ExternalPtrAddr(handle),
@@ -1037,13 +1044,14 @@ SEXP LGBM_BoosterPredictForCSRSingleRow_R(SEXP handle,
   SEXP is_rawscore,
   SEXP is_leafidx,
   SEXP is_predcontrib,
+  SEXP is_predinteraction,
   SEXP start_iteration,
   SEXP num_iteration,
   SEXP parameter,
   SEXP out_result) {
   R_API_BEGIN();
   _AssertBoosterHandleNotNull(handle);
-  int pred_type = GetPredictType(is_rawscore, is_leafidx, is_predcontrib);
+  int pred_type = GetPredictType(is_rawscore, is_leafidx, is_predcontrib, is_predinteraction);
   const char* parameter_ptr = CHAR(Rf_protect(Rf_asChar(parameter)));
   int nnz = static_cast<int>(Rf_xlength(data));
   const int indptr[] = {0, nnz};
@@ -1068,12 +1076,13 @@ SEXP LGBM_BoosterPredictForCSRSingleRowFastInit_R(SEXP handle,
   SEXP is_rawscore,
   SEXP is_leafidx,
   SEXP is_predcontrib,
+  SEXP is_predinteraction,
   SEXP start_iteration,
   SEXP num_iteration,
   SEXP parameter) {
   R_API_BEGIN();
   _AssertBoosterHandleNotNull(handle);
-  int pred_type = GetPredictType(is_rawscore, is_leafidx, is_predcontrib);
+  int pred_type = GetPredictType(is_rawscore, is_leafidx, is_predcontrib, is_predinteraction);
   SEXP ret = Rf_protect(R_MakeExternalPtr(nullptr, R_NilValue, R_NilValue));
   const char* parameter_ptr = CHAR(Rf_protect(Rf_asChar(parameter)));
   FastConfigHandle out_fastConfig;
@@ -1112,13 +1121,14 @@ SEXP LGBM_BoosterPredictForMat_R(SEXP handle,
   SEXP is_rawscore,
   SEXP is_leafidx,
   SEXP is_predcontrib,
+  SEXP is_predinteraction,
   SEXP start_iteration,
   SEXP num_iteration,
   SEXP parameter,
   SEXP out_result) {
   R_API_BEGIN();
   _AssertBoosterHandleNotNull(handle);
-  int pred_type = GetPredictType(is_rawscore, is_leafidx, is_predcontrib);
+  int pred_type = GetPredictType(is_rawscore, is_leafidx, is_predcontrib, is_predinteraction);
   int32_t nrow = static_cast<int32_t>(Rf_asInteger(num_row));
   int32_t ncol = static_cast<int32_t>(Rf_asInteger(num_col));
   const double* p_mat = REAL(data);
@@ -1217,13 +1227,14 @@ SEXP LGBM_BoosterPredictForMatSingleRow_R(SEXP handle,
   SEXP is_rawscore,
   SEXP is_leafidx,
   SEXP is_predcontrib,
+  SEXP is_predinteraction,
   SEXP start_iteration,
   SEXP num_iteration,
   SEXP parameter,
   SEXP out_result) {
   R_API_BEGIN();
   _AssertBoosterHandleNotNull(handle);
-  int pred_type = GetPredictType(is_rawscore, is_leafidx, is_predcontrib);
+  int pred_type = GetPredictType(is_rawscore, is_leafidx, is_predcontrib, is_predinteraction);
   const char* parameter_ptr = CHAR(Rf_protect(Rf_asChar(parameter)));
   double* ptr_ret = REAL(out_result);
   int64_t out_len;
@@ -1241,12 +1252,13 @@ SEXP LGBM_BoosterPredictForMatSingleRowFastInit_R(SEXP handle,
   SEXP is_rawscore,
   SEXP is_leafidx,
   SEXP is_predcontrib,
+  SEXP is_predinteraction,
   SEXP start_iteration,
   SEXP num_iteration,
   SEXP parameter) {
   R_API_BEGIN();
   _AssertBoosterHandleNotNull(handle);
-  int pred_type = GetPredictType(is_rawscore, is_leafidx, is_predcontrib);
+  int pred_type = GetPredictType(is_rawscore, is_leafidx, is_predcontrib, is_predinteraction);
   SEXP ret = Rf_protect(R_MakeExternalPtr(nullptr, R_NilValue, R_NilValue));
   const char* parameter_ptr = CHAR(Rf_protect(Rf_asChar(parameter)));
   FastConfigHandle out_fastConfig;
@@ -1467,17 +1479,17 @@ static const R_CallMethodDef CallEntries[] = {
   {"LGBM_BoosterGetEval_R"                       , (DL_FUNC) &LGBM_BoosterGetEval_R                       , 3},
   {"LGBM_BoosterGetNumPredict_R"                 , (DL_FUNC) &LGBM_BoosterGetNumPredict_R                 , 3},
   {"LGBM_BoosterGetPredict_R"                    , (DL_FUNC) &LGBM_BoosterGetPredict_R                    , 3},
-  {"LGBM_BoosterPredictForFile_R"                , (DL_FUNC) &LGBM_BoosterPredictForFile_R                , 10},
-  {"LGBM_BoosterCalcNumPredict_R"                , (DL_FUNC) &LGBM_BoosterCalcNumPredict_R                , 8},
-  {"LGBM_BoosterPredictForCSC_R"                 , (DL_FUNC) &LGBM_BoosterPredictForCSC_R                 , 14},
-  {"LGBM_BoosterPredictForCSR_R"                 , (DL_FUNC) &LGBM_BoosterPredictForCSR_R                 , 12},
-  {"LGBM_BoosterPredictForCSRSingleRow_R"        , (DL_FUNC) &LGBM_BoosterPredictForCSRSingleRow_R        , 11},
-  {"LGBM_BoosterPredictForCSRSingleRowFastInit_R", (DL_FUNC) &LGBM_BoosterPredictForCSRSingleRowFastInit_R, 8},
+  {"LGBM_BoosterPredictForFile_R"                , (DL_FUNC) &LGBM_BoosterPredictForFile_R                , 11},
+  {"LGBM_BoosterCalcNumPredict_R"                , (DL_FUNC) &LGBM_BoosterCalcNumPredict_R                , 9},
+  {"LGBM_BoosterPredictForCSC_R"                 , (DL_FUNC) &LGBM_BoosterPredictForCSC_R                 , 15},
+  {"LGBM_BoosterPredictForCSR_R"                 , (DL_FUNC) &LGBM_BoosterPredictForCSR_R                 , 13},
+  {"LGBM_BoosterPredictForCSRSingleRow_R"        , (DL_FUNC) &LGBM_BoosterPredictForCSRSingleRow_R        , 12},
+  {"LGBM_BoosterPredictForCSRSingleRowFastInit_R", (DL_FUNC) &LGBM_BoosterPredictForCSRSingleRowFastInit_R, 9},
   {"LGBM_BoosterPredictForCSRSingleRowFast_R"    , (DL_FUNC) &LGBM_BoosterPredictForCSRSingleRowFast_R    , 4},
   {"LGBM_BoosterPredictSparseOutput_R"           , (DL_FUNC) &LGBM_BoosterPredictSparseOutput_R           , 10},
-  {"LGBM_BoosterPredictForMat_R"                 , (DL_FUNC) &LGBM_BoosterPredictForMat_R                 , 11},
-  {"LGBM_BoosterPredictForMatSingleRow_R"        , (DL_FUNC) &LGBM_BoosterPredictForMatSingleRow_R        , 9},
-  {"LGBM_BoosterPredictForMatSingleRowFastInit_R", (DL_FUNC) &LGBM_BoosterPredictForMatSingleRowFastInit_R, 8},
+  {"LGBM_BoosterPredictForMat_R"                 , (DL_FUNC) &LGBM_BoosterPredictForMat_R                 , 12},
+  {"LGBM_BoosterPredictForMatSingleRow_R"        , (DL_FUNC) &LGBM_BoosterPredictForMatSingleRow_R        , 10},
+  {"LGBM_BoosterPredictForMatSingleRowFastInit_R", (DL_FUNC) &LGBM_BoosterPredictForMatSingleRowFastInit_R, 9},
   {"LGBM_BoosterPredictForMatSingleRowFast_R"    , (DL_FUNC) &LGBM_BoosterPredictForMatSingleRowFast_R    , 3},
   {"LGBM_BoosterSaveModel_R"                     , (DL_FUNC) &LGBM_BoosterSaveModel_R                     , 5},
   {"LGBM_BoosterSaveModelToString_R"             , (DL_FUNC) &LGBM_BoosterSaveModelToString_R             , 4},

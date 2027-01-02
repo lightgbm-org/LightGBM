@@ -16,6 +16,7 @@
 #include <iomanip>
 #include <sstream>
 #include <string>
+#include <type_traits>
 #include <unordered_map>
 #include <vector>
 
@@ -878,7 +879,8 @@ namespace {
 // evaluates it with a Gauss-Legendre rule. For one feature, the path integrand is a polynomial in t
 // whose degree is the number of other distinct features on the path, and an n-point rule integrates
 // degree <= 2n - 1 exactly, so paths with at most d distinct features are exact with n >= ceil(d / 2)
-// points. The recursion is compiled for rules of 4, 8, 12, 16, 24 and 32 points; trees with d > 48 use 32
+// points. The integrand of a SHAP interaction value has a lower degree, so the same rule is exact for it too.
+// The recursion is compiled for rules of 4, 8, 12, 16, 24 and 32 points; trees with d > 48 use 32
 // points, which is exact up to d = 64 and approximate beyond.
 
 // Legendre polynomial P_n(x), by the three-term recurrence
@@ -970,10 +972,12 @@ double FeatureValue(const std::unordered_map<int, double>& feature_values, int f
 // c and h are polynomials in t, kept as their values at the quadrature points. c depends only on the path features
 // and is built on the way down the recursion. h is the subtree's full polynomial, including branch weights and leaf
 // values, and is summed on the way up the recursion.
-template <int kNumPoints, typename FeatureValues, typename Phi>
+// With kInteractions the recursion is the same, but each edge splits what it adds to a SHAP value phi[i] between the
+// SHAP interaction values phi(i, j) of its feature i and every feature j on the path.
+template <int kNumPoints, bool kInteractions, typename FeatureValues, typename Phi, typename PathFeature>
 void Tree::QuadratureTreeSHAPNode(const FeatureValues& feature_values, Phi& phi, int node,
                                   const std::array<double, kNumPoints>& c, double w_prod,
-                                  QuadraturePathFeature* path, int path_len,
+                                  PathFeature* path, int path_len,
                                   std::array<double, kNumPoints>* h) const {
   const double* t = kGaussLegendreRule<kNumPoints>.points.data();
   const double* weights = kGaussLegendreRule<kNumPoints>.weights.data();
@@ -1027,56 +1031,103 @@ void Tree::QuadratureTreeSHAPNode(const FeatureValues& feature_values, Phi& phi,
 
     path[path_index].p = p;
     std::array<double, kNumPoints> child_h;
-    QuadratureTreeSHAPNode<kNumPoints>(feature_values, phi, child, child_c, w_prod * child_weight,
-                                       path, path_len, &child_h);
+    QuadratureTreeSHAPNode<kNumPoints, kInteractions>(feature_values, phi, child, child_c, w_prod * child_weight,
+                                                      path, path_len, &child_h);
 
     // the edge adds the integral of h(t) * (alpha / (1 + alpha * t) - alpha_old / (1 + alpha_old * t))
+    std::array<double, kNumPoints> weighted_delta_edges;  // the terms of delta
     double delta = 0.0;
     for (int i = 0; i < kNumPoints; ++i) {
-      delta += weights[i] * (child_h[i] * (alpha / (1.0 + alpha * t[i]) - old_term[i]));
+      weighted_delta_edges[i] = weights[i] * (child_h[i] * (alpha / (1.0 + alpha * t[i]) - old_term[i]));
+      delta += weighted_delta_edges[i];
       (*h)[i] += child_h[i];
     }
-    phi[feature] += delta;
+    if constexpr (kInteractions) {
+      // the interaction with each other feature on the path has that partner's alpha / (1 + alpha * t) as one more
+      // factor in the integral
+      for (int k = 0; k < path_len; ++k) {
+        if (k == path_index) {
+          continue;
+        }
+        if (path[k].term_p != path[k].p) {  // first use of the partner's term since its p changed
+          const double partner_alpha = path[k].p - 1.0;
+          for (int i = 0; i < kNumPoints; ++i) {
+            path[k].term[i] = partner_alpha / (1.0 + partner_alpha * t[i]);
+          }
+          path[k].term_p = path[k].p;
+        }
+        double interaction = 0.0;
+        for (int i = 0; i < kNumPoints; ++i) {
+          interaction += weighted_delta_edges[i] * path[k].term[i];
+        }
+        // half of it goes to each of the pair's two entries and is taken off the diagonal, so that each row still
+        // sums to its feature's SHAP value
+        const int partner = path[k].feature_index;
+        const double half = 0.5 * interaction;
+        phi(feature, partner) += half;
+        phi(partner, feature) += half;
+        phi(partner, partner) -= half;
+        delta -= half;
+      }
+      phi(feature, feature) += delta;
+    } else {
+      phi[feature] += delta;
+    }
   }
   path[path_index].p = p_old;
 }
 
-template <int kNumPoints, typename FeatureValues, typename Phi>
+template <int kNumPoints, bool kInteractions, typename FeatureValues, typename Phi>
 void Tree::QuadratureTreeSHAPRun(const FeatureValues& feature_values, Phi& phi) const {
-  std::vector<QuadraturePathFeature> path(max_depth_);
+  using PathFeature = std::conditional_t<kInteractions, QuadratureInteractionPathFeature<kNumPoints>,
+                                         QuadraturePathFeature>;
+  std::vector<PathFeature> path(max_depth_);
   std::array<double, kNumPoints> c, h;
   c.fill(1.0);  // the empty path's product
-  QuadratureTreeSHAPNode<kNumPoints>(feature_values, phi, 0, c, 1.0, path.data(), 0, &h);
+  QuadratureTreeSHAPNode<kNumPoints, kInteractions>(feature_values, phi, 0, c, 1.0, path.data(), 0, &h);
 }
 
-template <typename FeatureValues, typename Phi>
+template <bool kInteractions, typename FeatureValues, typename Phi>
 void Tree::QuadratureTreeSHAPRoot(const FeatureValues& feature_values, int num_features, Phi& phi) const {
   // a path has at most min(max_depth_, num_features) distinct features, so a rule with at least half as
   // many points is exact. Beyond 48 features the 32-point rule is used for efficiency and simplicity,
   // which is exact up to 64 features and approximate beyond.
   const int needed = (std::min(max_depth_, num_features) + 1) / 2;
   if (needed <= 4) {
-    QuadratureTreeSHAPRun<4>(feature_values, phi);
+    QuadratureTreeSHAPRun<4, kInteractions>(feature_values, phi);
   } else if (needed <= 8) {
-    QuadratureTreeSHAPRun<8>(feature_values, phi);
+    QuadratureTreeSHAPRun<8, kInteractions>(feature_values, phi);
   } else if (needed <= 12) {
-    QuadratureTreeSHAPRun<12>(feature_values, phi);
+    QuadratureTreeSHAPRun<12, kInteractions>(feature_values, phi);
   } else if (needed <= 16) {
-    QuadratureTreeSHAPRun<16>(feature_values, phi);
+    QuadratureTreeSHAPRun<16, kInteractions>(feature_values, phi);
   } else if (needed <= 24) {
-    QuadratureTreeSHAPRun<24>(feature_values, phi);
+    QuadratureTreeSHAPRun<24, kInteractions>(feature_values, phi);
   } else {
-    QuadratureTreeSHAPRun<32>(feature_values, phi);
+    QuadratureTreeSHAPRun<32, kInteractions>(feature_values, phi);
   }
 }
 
 void Tree::QuadratureTreeSHAP(const double* feature_values, int num_features, double* phi) const {
-  QuadratureTreeSHAPRoot(feature_values, num_features, phi);
+  QuadratureTreeSHAPRoot<false>(feature_values, num_features, phi);
 }
 
 void Tree::QuadratureTreeSHAPByMap(const std::unordered_map<int, double>& feature_values, int num_features,
                                    std::unordered_map<int, double>* phi) const {
-  QuadratureTreeSHAPRoot(feature_values, num_features, *phi);
+  QuadratureTreeSHAPRoot<false>(feature_values, num_features, *phi);
+}
+
+void Tree::QuadratureTreeSHAPInteractions(const double* feature_values, int num_features, double* phi) const {
+  const int64_t num_columns = num_features + 1;
+  auto matrix = [phi, num_columns](int i, int j) -> double& { return phi[i * num_columns + j]; };
+  QuadratureTreeSHAPRoot<true>(feature_values, num_features, matrix);
+}
+
+void Tree::QuadratureTreeSHAPInteractionsByMap(const std::unordered_map<int, double>& feature_values, int num_features,
+                                               std::unordered_map<int64_t, double>* phi) const {
+  const int64_t num_columns = num_features + 1;
+  auto matrix = [phi, num_columns](int i, int j) -> double& { return (*phi)[i * num_columns + j]; };
+  QuadratureTreeSHAPRoot<true>(feature_values, num_features, matrix);
 }
 
 double Tree::ExpectedValue() const {
