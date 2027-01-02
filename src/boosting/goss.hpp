@@ -45,34 +45,21 @@ class GOSSStrategy : public SampleStrategy {
         bag_data_indices_.data());
     bag_data_cnt_ = left_cnt;
     // set bagging data to tree learner
+    #ifdef USE_CUDA
+    if (config_->device_type == std::string("cuda")) {
+      cuda_bag_data_indices_.InitFromHostMemory(bag_data_indices_.data(), bag_data_indices_.size());
+      tree_learner->SetBaggingData(nullptr, cuda_bag_data_indices_.RawData(), bag_data_cnt_);
+      return;
+    }
+    #endif  // USE_CUDA
     if (!is_use_subset_) {
-      #ifdef USE_CUDA
-      if (config_->device_type == std::string("cuda")) {
-        CopyFromHostToCUDADevice<data_size_t>(cuda_bag_data_indices_.RawData(), bag_data_indices_.data(), static_cast<size_t>(num_data_), __FILE__, __LINE__);
-        tree_learner->SetBaggingData(nullptr, cuda_bag_data_indices_.RawData(), bag_data_cnt_);
-      } else {
-      #endif  // USE_CUDA
-        tree_learner->SetBaggingData(nullptr, bag_data_indices_.data(), bag_data_cnt_);
-      #ifdef USE_CUDA
-      }
-      #endif  // USE_CUDA
+      tree_learner->SetBaggingData(nullptr, bag_data_indices_.data(), bag_data_cnt_);
     } else {
       // get subset
       tmp_subset_->ReSize(bag_data_cnt_);
       tmp_subset_->CopySubrow(train_data_, bag_data_indices_.data(),
                               bag_data_cnt_, false);
-      #ifdef USE_CUDA
-      if (config_->device_type == std::string("cuda")) {
-        CopyFromHostToCUDADevice<data_size_t>(cuda_bag_data_indices_.RawData(), bag_data_indices_.data(), static_cast<size_t>(num_data_), __FILE__, __LINE__);
-        tree_learner->SetBaggingData(tmp_subset_.get(), cuda_bag_data_indices_.RawData(),
-                                      bag_data_cnt_);
-      } else {
-      #endif  // USE_CUDA
-        tree_learner->SetBaggingData(tmp_subset_.get(), bag_data_indices_.data(),
-                                     bag_data_cnt_);
-      #ifdef USE_CUDA
-      }
-      #endif  // USE_CUDA
+      tree_learner->SetBaggingData(tmp_subset_.get(), bag_data_indices_.data(), bag_data_cnt_);
     }
   }
 
@@ -100,7 +87,8 @@ class GOSSStrategy : public SampleStrategy {
       bagging_rands_.emplace_back(config_->bagging_seed + i);
     }
     is_use_subset_ = false;
-    if (config_->top_rate + config_->other_rate <= 0.5) {
+    // The CUDA tree learner indexes gradients by their original row IDs.
+    if (config_->device_type != std::string("cuda") && config_->top_rate + config_->other_rate <= 0.5) {
       auto bag_data_cnt = static_cast<data_size_t>((config_->top_rate + config_->other_rate) * num_data_);
       bag_data_cnt = std::max(1, bag_data_cnt);
       tmp_subset_.reset(new Dataset(bag_data_cnt));
