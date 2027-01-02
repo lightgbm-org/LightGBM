@@ -277,7 +277,7 @@ def train(
             # reduce cost for prediction training data
             if valid_data is train_set:
                 is_valid_contain_train = True
-                if valid_names is not None:
+                if valid_names is not None and len(valid_names) > i:
                     train_data_name = valid_names[i]
                 continue
             reduced_valid_sets.append(valid_data._update_params(params).set_reference(train_set))
