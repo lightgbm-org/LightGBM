@@ -1,0 +1,5 @@
+# Additional patterns that trigger Docker CI
+
+\.github/ci-trigger-patterns/docker\.txt
+\.github/workflows/docker\.yml
+docker/.*

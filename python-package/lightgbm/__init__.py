@@ -1,4 +1,3 @@
-# coding: utf-8
 """LightGBM, Light Gradient Boosting Machine.
 
 Contributors: https://github.com/lightgbm-org/LightGBM/graphs/contributors.

@@ -89,16 +89,11 @@ __device__ __forceinline__ T ShufflePrefixSumExclusive(T value, T* shared_mem_bu
   }
   __syncthreads();
   const T warp_base = warpID == 0 ? 0 : shared_mem_buffer[warpID - 1];
-  const T inclusive_result = warp_base + value;
-  if (threadIdx.x % warpSize == warpSize - 1) {
-    shared_mem_buffer[warpLane] = inclusive_result;
-  }
   __syncthreads();
+  const T inclusive_result = warp_base + value;
   T exclusive_result = __shfl_up_sync(mask, inclusive_result, 1);
-  if (threadIdx.x == 0) {
-    exclusive_result = 0;
-  } else if (threadIdx.x % warpSize == 0) {
-    exclusive_result = shared_mem_buffer[warpLane - 1];
+  if (warpLane == 0) {
+    exclusive_result = warp_base;
   }
   return exclusive_result;
 }
@@ -497,10 +492,10 @@ __device__ void ShuffleSortedPrefixSumDevice(const VAL_T* in_values,
     thread_sum += static_cast<REDUCE_VAL_T>(in_values[sorted_indices[index]]);
   }
   __syncthreads();
-  thread_sum = ShufflePrefixSumExclusive<REDUCE_VAL_T>(thread_sum, shared_buffer);
-  const REDUCE_VAL_T thread_base = shared_buffer[threadIdx.x];
+  REDUCE_VAL_T running_sum = ShufflePrefixSumExclusive<REDUCE_VAL_T>(thread_sum, shared_buffer);
   for (INDEX_T index = start; index < end; ++index) {
-    out_values[index] = thread_base + static_cast<REDUCE_VAL_T>(in_values[sorted_indices[index]]);
+    running_sum += static_cast<REDUCE_VAL_T>(in_values[sorted_indices[index]]);
+    out_values[index] = running_sum;
   }
   __syncthreads();
 }

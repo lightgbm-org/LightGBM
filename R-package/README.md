@@ -156,8 +156,9 @@ export CXX=/usr/local/bin/g++-8 CC=/usr/local/bin/gcc-8
 After following the "preparation" steps above for your operating system, build and install the R-package with the following commands:
 
 ```sh
-git clone --recursive https://github.com/lightgbm-org/LightGBM
+git clone https://github.com/lightgbm-org/LightGBM
 cd LightGBM
+git submodule update --init
 Rscript build_r.R
 ```
 
@@ -323,7 +324,7 @@ For more information on this approach, see ["Writing R Extensions"](https://cran
 From the root of the repository, run the following.
 
 ```shell
-git submodule update --init --recursive
+git submodule update --init
 sh build-cran-package.sh
 ```
 

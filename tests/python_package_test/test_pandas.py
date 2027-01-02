@@ -1,4 +1,3 @@
-# coding: utf-8
 from importlib.util import find_spec
 from typing import Any, Dict, Optional
 from unittest import mock

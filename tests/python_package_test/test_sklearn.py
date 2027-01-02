@@ -1,4 +1,3 @@
-# coding: utf-8
 import inspect
 import itertools
 import math
@@ -1912,6 +1911,8 @@ def _get_expected_failed_tests(estimator):
     [ExtendedLGBMClassifier(), ExtendedLGBMRegressor(), lgb.LGBMClassifier(), lgb.LGBMRegressor()],
     expected_failed_checks=_get_expected_failed_tests,
 )
+# the sparse checks call predict() on formats that LightGBM converts to CSR, and it warns about that
+@pytest.mark.filterwarnings("ignore:Converting data to scipy sparse matrix.:UserWarning")
 def test_sklearn_integration(estimator, check):
     estimator.set_params(min_child_samples=1, min_data_in_bin=1)
     check(estimator)

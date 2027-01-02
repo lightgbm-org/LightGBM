@@ -1,4 +1,3 @@
-# coding: utf-8
 """Plotting library."""
 
 import math
@@ -156,7 +155,9 @@ def plot_importance(
     if xlim is not None:
         _check_not_tuple_of_2_elements(xlim, "xlim")
     else:
-        xlim = (0, max(values) * 1.1)
+        max_value = max(values)
+        # if all values are 0, (0, 0) would make matplotlib warn about identical limits
+        xlim = (0, max_value * 1.1 if max_value > 0 else 1)
     ax.set_xlim(xlim)
 
     if ylim is not None:
