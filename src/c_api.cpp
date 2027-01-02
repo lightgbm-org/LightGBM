@@ -64,7 +64,7 @@ std::unique_lock<yamc::alternate::shared_mutex> lock(mtx);
 #define SHARED_LOCK(mtx) \
 yamc::shared_lock<yamc::alternate::shared_mutex> lock(&mtx);
 
-const int PREDICTOR_TYPES = 4;
+const int PREDICTOR_TYPES = 5;
 
 // Single row predictor to abstract away caching logic
 class SingleRowPredictorInner {
@@ -76,20 +76,24 @@ class SingleRowPredictorInner {
     bool is_predict_leaf = false;
     bool is_raw_score = false;
     bool predict_contrib = false;
+    bool predict_interactions = false;
     if (predict_type == C_API_PREDICT_LEAF_INDEX) {
       is_predict_leaf = true;
     } else if (predict_type == C_API_PREDICT_RAW_SCORE) {
       is_raw_score = true;
     } else if (predict_type == C_API_PREDICT_CONTRIB) {
       predict_contrib = true;
+    } else if (predict_type == C_API_PREDICT_INTERACTIONS) {
+      predict_interactions = true;
     }
     early_stop_ = config.pred_early_stop;
     early_stop_freq_ = config.pred_early_stop_freq;
     early_stop_margin_ = config.pred_early_stop_margin;
     iter_ = num_iter;
     predictor_.reset(new Predictor(boosting, start_iter, iter_, is_raw_score, is_predict_leaf, predict_contrib,
-                                   early_stop_, early_stop_freq_, early_stop_margin_));
-    num_pred_in_one_row = boosting->NumPredictOneRow(start_iter, iter_, is_predict_leaf, predict_contrib);
+                                   predict_interactions, early_stop_, early_stop_freq_, early_stop_margin_));
+    num_pred_in_one_row = boosting->NumPredictOneRow(start_iter, iter_, is_predict_leaf, predict_contrib,
+                                                     predict_interactions);
     predict_function = predictor_->GetPredictFunction();
     num_total_model_ = boosting->NumberOfTotalModel();
   }
@@ -479,18 +483,21 @@ class Booster {
     bool is_predict_leaf = false;
     bool is_raw_score = false;
     bool predict_contrib = false;
+    bool predict_interactions = false;
     if (predict_type == C_API_PREDICT_LEAF_INDEX) {
       is_predict_leaf = true;
     } else if (predict_type == C_API_PREDICT_RAW_SCORE) {
       is_raw_score = true;
     } else if (predict_type == C_API_PREDICT_CONTRIB) {
       predict_contrib = true;
+    } else if (predict_type == C_API_PREDICT_INTERACTIONS) {
+      predict_interactions = true;
     } else {
       is_raw_score = false;
     }
 
     return std::make_shared<Predictor>(boosting_.get(), start_iteration, num_iteration, is_raw_score, is_predict_leaf, predict_contrib,
-                        config.pred_early_stop, config.pred_early_stop_freq, config.pred_early_stop_margin);
+                        predict_interactions, config.pred_early_stop, config.pred_early_stop_freq, config.pred_early_stop_margin);
   }
 
   void Predict(int start_iteration, int num_iteration, int predict_type, int nrow, int ncol,
@@ -501,12 +508,16 @@ class Booster {
     auto predictor = CreatePredictor(start_iteration, num_iteration, predict_type, ncol, config);
     bool is_predict_leaf = false;
     bool predict_contrib = false;
+    bool predict_interactions = false;
     if (predict_type == C_API_PREDICT_LEAF_INDEX) {
       is_predict_leaf = true;
     } else if (predict_type == C_API_PREDICT_CONTRIB) {
       predict_contrib = true;
+    } else if (predict_type == C_API_PREDICT_INTERACTIONS) {
+      predict_interactions = true;
     }
-    int64_t num_pred_in_one_row = boosting_->NumPredictOneRow(start_iteration, num_iteration, is_predict_leaf, predict_contrib);
+    int64_t num_pred_in_one_row = boosting_->NumPredictOneRow(start_iteration, num_iteration, is_predict_leaf, predict_contrib,
+                                                              predict_interactions);
     auto pred_fun = predictor->GetPredictFunction();
     OMP_INIT_EX();
     #pragma omp parallel for num_threads(OMP_NUM_THREADS()) schedule(static)
@@ -770,17 +781,20 @@ class Booster {
     bool is_predict_leaf = false;
     bool is_raw_score = false;
     bool predict_contrib = false;
+    bool predict_interactions = false;
     if (predict_type == C_API_PREDICT_LEAF_INDEX) {
       is_predict_leaf = true;
     } else if (predict_type == C_API_PREDICT_RAW_SCORE) {
       is_raw_score = true;
     } else if (predict_type == C_API_PREDICT_CONTRIB) {
       predict_contrib = true;
+    } else if (predict_type == C_API_PREDICT_INTERACTIONS) {
+      predict_interactions = true;
     } else {
       is_raw_score = false;
     }
     Predictor predictor(boosting_.get(), start_iteration, num_iteration, is_raw_score, is_predict_leaf, predict_contrib,
-                        config.pred_early_stop, config.pred_early_stop_freq, config.pred_early_stop_margin);
+                        predict_interactions, config.pred_early_stop, config.pred_early_stop_freq, config.pred_early_stop_margin);
     bool bool_data_has_header = data_has_header > 0 ? true : false;
     predictor.Predict(data_filename, result_filename, bool_data_has_header, config.predict_disable_shape_check,
                       config.precise_float_parser);
@@ -2279,7 +2293,8 @@ int LGBM_BoosterCalcNumPredict(BoosterHandle handle,
   API_BEGIN();
   Booster* ref_booster = reinterpret_cast<Booster*>(handle);
   *out_len = static_cast<int64_t>(num_row) * ref_booster->GetBoosting()->NumPredictOneRow(start_iteration,
-    num_iteration, predict_type == C_API_PREDICT_LEAF_INDEX, predict_type == C_API_PREDICT_CONTRIB);
+    num_iteration, predict_type == C_API_PREDICT_LEAF_INDEX, predict_type == C_API_PREDICT_CONTRIB,
+    predict_type == C_API_PREDICT_INTERACTIONS);
   API_END();
 }
 

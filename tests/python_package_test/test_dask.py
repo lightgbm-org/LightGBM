@@ -1629,6 +1629,22 @@ def test_predict_with_raw_score(task, output, cluster):
 
 
 @pytest.mark.parametrize("output", data_output)
+@pytest.mark.parametrize("task", ["multiclass-classification", "regression"])
+def test_pred_interactions(task, output, cluster):
+    with Client(cluster) as client:
+        _, _, _, _, dX, dy, _, _ = _create_data(objective=task, output=output)
+        model = task_to_dask_factory[task](client=client, n_estimators=5, num_leaves=7, time_out=5, verbose=-1)
+        model.fit(dX, dy)
+
+        interactions = model.predict(dX, pred_interactions=True)
+        expected = model.to_local().predict(dX.compute(), pred_interactions=True)
+        # everything except the number of rows is known before computing
+        assert interactions.shape[1:] == expected.shape[1:]
+        assert interactions.dtype == expected.dtype
+        np_assert_array_equal(interactions.compute(), expected, strict=True)
+
+
+@pytest.mark.parametrize("output", data_output)
 @pytest.mark.parametrize("task", tasks)
 def test_predict_returns_expected_dtypes(task, output, cluster):
     if task == "ranking" and output == "scipy_csr_matrix":
@@ -1708,6 +1724,7 @@ def test_predict_dataframe_modes_together(task, all_empty, cluster):
             {"raw_score": True},
             {"pred_leaf": True},
             {"pred_contrib": True},
+            {"pred_interactions": True},
             {"pred_leaf": True, "start_iteration": 1, "num_iteration": 1},
             {"pred_contrib": True, "start_iteration": 1, "num_iteration": 1},
             {"pred_leaf": True, "start_iteration": 1, "num_iteration": 2},
@@ -1989,15 +2006,18 @@ def test_estimator_predict_docstrings_are_consistent():
             @@ -5 +5 @@
             -X : numpy array, pandas DataFrame, pyarrow Table, polars DataFrame, scipy.sparse, list of lists of int or float of shape = [n_samples, n_features]
             +X : Dask Array or Dask DataFrame of shape = [n_samples, n_features]
-            @@ -40 +40 @@
+            @@ -52 +52 @@
             -predicted_result : array-like of shape = [n_samples] or shape = [n_samples, n_classes]
             +predicted_result : Dask Array of shape = [n_samples] or shape = [n_samples, n_classes]
-            @@ -42 +42 @@
+            @@ -54 +54 @@
             -X_leaves : array-like of shape = [n_samples, n_trees] or shape = [n_samples, n_trees * n_classes]
             +X_leaves : Dask Array of shape = [n_samples, n_trees] or shape = [n_samples, n_trees * n_classes]
-            @@ -44 +44 @@
+            @@ -56 +56 @@
             -X_SHAP_values : array-like of shape = [n_samples, n_features + 1] or shape = [n_samples, (n_features + 1) * n_classes] or list with n_classes length of such objects
             +X_SHAP_values : Dask Array of shape = [n_samples, n_features + 1] or shape = [n_samples, (n_features + 1) * n_classes] or (if multi-class and using sparse inputs) a list of ``n_classes`` Dask Arrays of shape = [n_samples, n_features + 1]
+            @@ -58 +58 @@
+            -X_SHAP_interaction_values : array-like of shape = [n_samples, n_features + 1, n_features + 1] or shape = [n_samples, n_classes, n_features + 1, n_features + 1]
+            +X_SHAP_interaction_values : Dask Array of shape = [n_samples, n_features + 1, n_features + 1] or shape = [n_samples, n_classes, n_features + 1, n_features + 1]
         """),
     )
     assert_docstrings_equal(
@@ -2008,15 +2028,18 @@ def test_estimator_predict_docstrings_are_consistent():
         expected_diff=textwrap.dedent("""\
             --- DaskLGBMClassifier.predict
             +++ DaskLGBMRanker.predict
-            @@ -40 +40 @@
+            @@ -52 +52 @@
             -predicted_result : Dask Array of shape = [n_samples] or shape = [n_samples, n_classes]
             +predicted_result : Dask Array of shape = [n_samples]
-            @@ -42 +42 @@
+            @@ -54 +54 @@
             -X_leaves : Dask Array of shape = [n_samples, n_trees] or shape = [n_samples, n_trees * n_classes]
             +X_leaves : Dask Array of shape = [n_samples, n_trees]
-            @@ -44 +44 @@
+            @@ -56 +56 @@
             -X_SHAP_values : Dask Array of shape = [n_samples, n_features + 1] or shape = [n_samples, (n_features + 1) * n_classes] or (if multi-class and using sparse inputs) a list of ``n_classes`` Dask Arrays of shape = [n_samples, n_features + 1]
             +X_SHAP_values : Dask Array of shape = [n_samples, n_features + 1]
+            @@ -58 +58 @@
+            -X_SHAP_interaction_values : Dask Array of shape = [n_samples, n_features + 1, n_features + 1] or shape = [n_samples, n_classes, n_features + 1, n_features + 1]
+            +X_SHAP_interaction_values : Dask Array of shape = [n_samples, n_features + 1, n_features + 1]
         """),
     )
     assert_docstrings_equal(lgb.DaskLGBMRanker, "predict", lgb.DaskLGBMRegressor, "predict")
@@ -2034,7 +2057,7 @@ def test_classifier_predict_and_predict_proba_docstrings_are_consistent():
             @@ -1 +1 @@
             -Return the predicted value for each sample.
             +Return the predicted probability for each class for each sample.
-            @@ -40 +40 @@
+            @@ -52 +52 @@
             -predicted_result : Dask Array of shape = [n_samples] or shape = [n_samples, n_classes]
             +predicted_probability : Dask Array of shape = [n_samples] or shape = [n_samples, n_classes]
         """),

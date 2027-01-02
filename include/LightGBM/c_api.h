@@ -42,6 +42,7 @@ typedef void* ByteBufferHandle; /*!< \brief Handle of ByteBuffer. */
 #define C_API_PREDICT_RAW_SCORE  (1)  /*!< \brief Predict raw score. */
 #define C_API_PREDICT_LEAF_INDEX (2)  /*!< \brief Predict leaf index. */
 #define C_API_PREDICT_CONTRIB    (3)  /*!< \brief Predict feature contributions (SHAP values). */
+#define C_API_PREDICT_INTERACTIONS (4)  /*!< \brief Predict SHAP interaction values. */
 
 #define C_API_MATRIX_TYPE_CSR (0)  /*!< \brief CSR sparse matrix type. */
 #define C_API_MATRIX_TYPE_CSC (1)  /*!< \brief CSC sparse matrix type. */
@@ -997,7 +998,8 @@ LIGHTGBM_C_EXPORT int LGBM_BoosterGetPredict(BoosterHandle handle,
  *   - ``C_API_PREDICT_NORMAL``: normal prediction, with transform (if needed);
  *   - ``C_API_PREDICT_RAW_SCORE``: raw score;
  *   - ``C_API_PREDICT_LEAF_INDEX``: leaf index;
- *   - ``C_API_PREDICT_CONTRIB``: feature contributions (SHAP values)
+ *   - ``C_API_PREDICT_CONTRIB``: feature contributions (SHAP values);
+ *   - ``C_API_PREDICT_INTERACTIONS``: SHAP interaction values
  * \param start_iteration Start index of the iteration to predict
  * \param num_iteration Number of iterations for prediction, <= 0 means no limit
  * \param parameter Other parameters for prediction, e.g. early stopping for prediction
@@ -1021,7 +1023,8 @@ LIGHTGBM_C_EXPORT int LGBM_BoosterPredictForFile(BoosterHandle handle,
  *   - ``C_API_PREDICT_NORMAL``: normal prediction, with transform (if needed);
  *   - ``C_API_PREDICT_RAW_SCORE``: raw score;
  *   - ``C_API_PREDICT_LEAF_INDEX``: leaf index;
- *   - ``C_API_PREDICT_CONTRIB``: feature contributions (SHAP values)
+ *   - ``C_API_PREDICT_CONTRIB``: feature contributions (SHAP values);
+ *   - ``C_API_PREDICT_INTERACTIONS``: SHAP interaction values
  * \param start_iteration Start index of the iteration to predict
  * \param num_iteration Number of iterations for prediction, <= 0 means no limit
  * \param[out] out_len Length of prediction
@@ -1048,7 +1051,8 @@ LIGHTGBM_C_EXPORT int LGBM_FastConfigFree(FastConfigHandle fastConfig);
  * You should pre-allocate memory for ``out_result``:
  *   - for normal and raw score, its length is equal to ``num_class * num_data``;
  *   - for leaf index, its length is equal to ``num_class * num_data * num_iteration``;
- *   - for feature contributions, its length is equal to ``num_class * num_data * (num_feature + 1)``.
+ *   - for feature contributions, its length is equal to ``num_class * num_data * (num_feature + 1)``;
+ *   - for SHAP interaction values, its length is equal to ``num_class * num_data * (num_feature + 1) * (num_feature + 1)``.
  * \param handle Handle of booster
  * \param indptr Pointer to row headers
  * \param indptr_type Type of ``indptr``, can be ``C_API_DTYPE_INT32`` or ``C_API_DTYPE_INT64``
@@ -1062,7 +1066,8 @@ LIGHTGBM_C_EXPORT int LGBM_FastConfigFree(FastConfigHandle fastConfig);
  *   - ``C_API_PREDICT_NORMAL``: normal prediction, with transform (if needed);
  *   - ``C_API_PREDICT_RAW_SCORE``: raw score;
  *   - ``C_API_PREDICT_LEAF_INDEX``: leaf index;
- *   - ``C_API_PREDICT_CONTRIB``: feature contributions (SHAP values)
+ *   - ``C_API_PREDICT_CONTRIB``: feature contributions (SHAP values);
+ *   - ``C_API_PREDICT_INTERACTIONS``: SHAP interaction values
  * \param start_iteration Start index of the iteration to predict
  * \param num_iteration Number of iterations for prediction, <= 0 means no limit
  * \param parameter Other parameters for prediction, e.g. early stopping for prediction
@@ -1151,7 +1156,8 @@ LIGHTGBM_C_EXPORT int LGBM_BoosterFreePredictSparse(void* indptr, int32_t* indic
  * You should pre-allocate memory for ``out_result``:
  *   - for normal and raw score, its length is equal to ``num_class * num_data``;
  *   - for leaf index, its length is equal to ``num_class * num_data * num_iteration``;
- *   - for feature contributions, its length is equal to ``num_class * num_data * (num_feature + 1)``.
+ *   - for feature contributions, its length is equal to ``num_class * num_data * (num_feature + 1)``;
+ *   - for SHAP interaction values, its length is equal to ``num_class * num_data * (num_feature + 1) * (num_feature + 1)``.
  * \param handle Handle of booster
  * \param indptr Pointer to row headers
  * \param indptr_type Type of ``indptr``, can be ``C_API_DTYPE_INT32`` or ``C_API_DTYPE_INT64``
@@ -1165,7 +1171,8 @@ LIGHTGBM_C_EXPORT int LGBM_BoosterFreePredictSparse(void* indptr, int32_t* indic
  *   - ``C_API_PREDICT_NORMAL``: normal prediction, with transform (if needed);
  *   - ``C_API_PREDICT_RAW_SCORE``: raw score;
  *   - ``C_API_PREDICT_LEAF_INDEX``: leaf index;
- *   - ``C_API_PREDICT_CONTRIB``: feature contributions (SHAP values)
+ *   - ``C_API_PREDICT_CONTRIB``: feature contributions (SHAP values);
+ *   - ``C_API_PREDICT_INTERACTIONS``: SHAP interaction values
  * \param start_iteration Start index of the iteration to predict
  * \param num_iteration Number of iterations for prediction, <= 0 means no limit
  * \param parameter Other parameters for prediction, e.g. early stopping for prediction
@@ -1199,7 +1206,8 @@ LIGHTGBM_C_EXPORT int LGBM_BoosterPredictForCSRSingleRow(BoosterHandle handle,
  *   - ``C_API_PREDICT_NORMAL``: normal prediction, with transform (if needed);
  *   - ``C_API_PREDICT_RAW_SCORE``: raw score;
  *   - ``C_API_PREDICT_LEAF_INDEX``: leaf index;
- *   - ``C_API_PREDICT_CONTRIB``: feature contributions (SHAP values)
+ *   - ``C_API_PREDICT_CONTRIB``: feature contributions (SHAP values);
+ *   - ``C_API_PREDICT_INTERACTIONS``: SHAP interaction values
  * \param start_iteration Start index of the iteration to predict
  * \param num_iteration Number of iterations for prediction, <= 0 means no limit
  * \param data_type Type of ``data`` pointer, can be ``C_API_DTYPE_FLOAT32`` or ``C_API_DTYPE_FLOAT64``
@@ -1235,7 +1243,8 @@ LIGHTGBM_C_EXPORT int LGBM_BoosterPredictForCSRSingleRowFastInit(BoosterHandle h
  * You should pre-allocate memory for ``out_result``:
  *   - for normal and raw score, its length is equal to ``num_class * num_data``;
  *   - for leaf index, its length is equal to ``num_class * num_data * num_iteration``;
- *   - for feature contributions, its length is equal to ``num_class * num_data * (num_feature + 1)``.
+ *   - for feature contributions, its length is equal to ``num_class * num_data * (num_feature + 1)``;
+ *   - for SHAP interaction values, its length is equal to ``num_class * num_data * (num_feature + 1) * (num_feature + 1)``.
  *
  * \param fastConfig_handle FastConfig object handle returned by ``LGBM_BoosterPredictForCSRSingleRowFastInit``
  * \param indptr Pointer to row headers
@@ -1264,7 +1273,8 @@ LIGHTGBM_C_EXPORT int LGBM_BoosterPredictForCSRSingleRowFast(FastConfigHandle fa
  * You should pre-allocate memory for ``out_result``:
  *   - for normal and raw score, its length is equal to ``num_class * num_data``;
  *   - for leaf index, its length is equal to ``num_class * num_data * num_iteration``;
- *   - for feature contributions, its length is equal to ``num_class * num_data * (num_feature + 1)``.
+ *   - for feature contributions, its length is equal to ``num_class * num_data * (num_feature + 1)``;
+ *   - for SHAP interaction values, its length is equal to ``num_class * num_data * (num_feature + 1) * (num_feature + 1)``.
  * \param handle Handle of booster
  * \param col_ptr Pointer to column headers
  * \param col_ptr_type Type of ``col_ptr``, can be ``C_API_DTYPE_INT32`` or ``C_API_DTYPE_INT64``
@@ -1278,7 +1288,8 @@ LIGHTGBM_C_EXPORT int LGBM_BoosterPredictForCSRSingleRowFast(FastConfigHandle fa
  *   - ``C_API_PREDICT_NORMAL``: normal prediction, with transform (if needed);
  *   - ``C_API_PREDICT_RAW_SCORE``: raw score;
  *   - ``C_API_PREDICT_LEAF_INDEX``: leaf index;
- *   - ``C_API_PREDICT_CONTRIB``: feature contributions (SHAP values)
+ *   - ``C_API_PREDICT_CONTRIB``: feature contributions (SHAP values);
+ *   - ``C_API_PREDICT_INTERACTIONS``: SHAP interaction values
  * \param start_iteration Start index of the iteration to predict
  * \param num_iteration Number of iteration for prediction, <= 0 means no limit
  * \param parameter Other parameters for prediction, e.g. early stopping for prediction
@@ -1308,7 +1319,8 @@ LIGHTGBM_C_EXPORT int LGBM_BoosterPredictForCSC(BoosterHandle handle,
  * You should pre-allocate memory for ``out_result``:
  *   - for normal and raw score, its length is equal to ``num_class * num_data``;
  *   - for leaf index, its length is equal to ``num_class * num_data * num_iteration``;
- *   - for feature contributions, its length is equal to ``num_class * num_data * (num_feature + 1)``.
+ *   - for feature contributions, its length is equal to ``num_class * num_data * (num_feature + 1)``;
+ *   - for SHAP interaction values, its length is equal to ``num_class * num_data * (num_feature + 1) * (num_feature + 1)``.
  * \param handle Handle of booster
  * \param data Pointer to the data space
  * \param data_type Type of ``data`` pointer, can be ``C_API_DTYPE_FLOAT32`` or ``C_API_DTYPE_FLOAT64``
@@ -1319,7 +1331,8 @@ LIGHTGBM_C_EXPORT int LGBM_BoosterPredictForCSC(BoosterHandle handle,
  *   - ``C_API_PREDICT_NORMAL``: normal prediction, with transform (if needed);
  *   - ``C_API_PREDICT_RAW_SCORE``: raw score;
  *   - ``C_API_PREDICT_LEAF_INDEX``: leaf index;
- *   - ``C_API_PREDICT_CONTRIB``: feature contributions (SHAP values)
+ *   - ``C_API_PREDICT_CONTRIB``: feature contributions (SHAP values);
+ *   - ``C_API_PREDICT_INTERACTIONS``: SHAP interaction values
  * \param start_iteration Start index of the iteration to predict
  * \param num_iteration Number of iteration for prediction, <= 0 means no limit
  * \param parameter Other parameters for prediction, e.g. early stopping for prediction
@@ -1347,7 +1360,8 @@ LIGHTGBM_C_EXPORT int LGBM_BoosterPredictForMat(BoosterHandle handle,
  * You should pre-allocate memory for ``out_result``:
  *   - for normal and raw score, its length is equal to ``num_class * num_data``;
  *   - for leaf index, its length is equal to ``num_class * num_data * num_iteration``;
- *   - for feature contributions, its length is equal to ``num_class * num_data * (num_feature + 1)``.
+ *   - for feature contributions, its length is equal to ``num_class * num_data * (num_feature + 1)``;
+ *   - for SHAP interaction values, its length is equal to ``num_class * num_data * (num_feature + 1) * (num_feature + 1)``.
  * \param handle Handle of booster
  * \param data Pointer to the data space
  * \param data_type Type of ``data`` pointer, can be ``C_API_DTYPE_FLOAT32`` or ``C_API_DTYPE_FLOAT64``
@@ -1357,7 +1371,8 @@ LIGHTGBM_C_EXPORT int LGBM_BoosterPredictForMat(BoosterHandle handle,
  *   - ``C_API_PREDICT_NORMAL``: normal prediction, with transform (if needed);
  *   - ``C_API_PREDICT_RAW_SCORE``: raw score;
  *   - ``C_API_PREDICT_LEAF_INDEX``: leaf index;
- *   - ``C_API_PREDICT_CONTRIB``: feature contributions (SHAP values)
+ *   - ``C_API_PREDICT_CONTRIB``: feature contributions (SHAP values);
+ *   - ``C_API_PREDICT_INTERACTIONS``: SHAP interaction values
  * \param start_iteration Start index of the iteration to predict
  * \param num_iteration Number of iteration for prediction, <= 0 means no limit
  * \param parameter Other parameters for prediction, e.g. early stopping for prediction
@@ -1387,7 +1402,8 @@ LIGHTGBM_C_EXPORT int LGBM_BoosterPredictForMatSingleRow(BoosterHandle handle,
  *   - ``C_API_PREDICT_NORMAL``: normal prediction, with transform (if needed);
  *   - ``C_API_PREDICT_RAW_SCORE``: raw score;
  *   - ``C_API_PREDICT_LEAF_INDEX``: leaf index;
- *   - ``C_API_PREDICT_CONTRIB``: feature contributions (SHAP values)
+ *   - ``C_API_PREDICT_CONTRIB``: feature contributions (SHAP values);
+ *   - ``C_API_PREDICT_INTERACTIONS``: SHAP interaction values
  * \param start_iteration Start index of the iteration to predict
  * \param num_iteration Number of iterations for prediction, <= 0 means no limit
  * \param data_type Type of ``data`` pointer, can be ``C_API_DTYPE_FLOAT32`` or ``C_API_DTYPE_FLOAT64``
@@ -1436,7 +1452,8 @@ LIGHTGBM_C_EXPORT int LGBM_BoosterPredictForMatSingleRowFast(FastConfigHandle fa
  * You should pre-allocate memory for ``out_result``:
  *   - for normal and raw score, its length is equal to ``num_class * num_data``;
  *   - for leaf index, its length is equal to ``num_class * num_data * num_iteration``;
- *   - for feature contributions, its length is equal to ``num_class * num_data * (num_feature + 1)``.
+ *   - for feature contributions, its length is equal to ``num_class * num_data * (num_feature + 1)``;
+ *   - for SHAP interaction values, its length is equal to ``num_class * num_data * (num_feature + 1) * (num_feature + 1)``.
  * \param handle Handle of booster
  * \param data Pointer to the data space
  * \param data_type Type of ``data`` pointer, can be ``C_API_DTYPE_FLOAT32`` or ``C_API_DTYPE_FLOAT64``
@@ -1446,7 +1463,8 @@ LIGHTGBM_C_EXPORT int LGBM_BoosterPredictForMatSingleRowFast(FastConfigHandle fa
  *   - ``C_API_PREDICT_NORMAL``: normal prediction, with transform (if needed);
  *   - ``C_API_PREDICT_RAW_SCORE``: raw score;
  *   - ``C_API_PREDICT_LEAF_INDEX``: leaf index;
- *   - ``C_API_PREDICT_CONTRIB``: feature contributions (SHAP values)
+ *   - ``C_API_PREDICT_CONTRIB``: feature contributions (SHAP values);
+ *   - ``C_API_PREDICT_INTERACTIONS``: SHAP interaction values
  * \param start_iteration Start index of the iteration to predict
  * \param num_iteration Number of iteration for prediction, <= 0 means no limit
  * \param parameter Other parameters for prediction, e.g. early stopping for prediction
@@ -1473,7 +1491,8 @@ LIGHTGBM_C_EXPORT int LGBM_BoosterPredictForMats(BoosterHandle handle,
  * You should pre-allocate memory for ``out_result``:
  *   - for normal and raw score, its length is equal to ``num_class * num_data``;
  *   - for leaf index, its length is equal to ``num_class * num_data * num_iteration``;
- *   - for feature contributions, its length is equal to ``num_class * num_data * (num_feature + 1)``.
+ *   - for feature contributions, its length is equal to ``num_class * num_data * (num_feature + 1)``;
+ *   - for SHAP interaction values, its length is equal to ``num_class * num_data * (num_feature + 1) * (num_feature + 1)``.
  * \param handle Handle of booster
  * \param n_chunks The number of Arrow arrays passed to this function
  * \param chunks Pointer to the list of Arrow arrays
@@ -1482,7 +1501,8 @@ LIGHTGBM_C_EXPORT int LGBM_BoosterPredictForMats(BoosterHandle handle,
  *   - ``C_API_PREDICT_NORMAL``: normal prediction, with transform (if needed);
  *   - ``C_API_PREDICT_RAW_SCORE``: raw score;
  *   - ``C_API_PREDICT_LEAF_INDEX``: leaf index;
- *   - ``C_API_PREDICT_CONTRIB``: feature contributions (SHAP values)
+ *   - ``C_API_PREDICT_CONTRIB``: feature contributions (SHAP values);
+ *   - ``C_API_PREDICT_INTERACTIONS``: SHAP interaction values
  * \param start_iteration Start index of the iteration to predict
  * \param num_iteration Number of iteration for prediction, <= 0 means no limit
  * \param parameter Other parameters for prediction, e.g. early stopping for prediction
@@ -1508,14 +1528,16 @@ int LGBM_BoosterPredictForArrow(BoosterHandle handle,
  * You should pre-allocate memory for ``out_result``:
  *   - for normal and raw score, its length is equal to ``num_class * num_data``;
  *   - for leaf index, its length is equal to ``num_class * num_data * num_iteration``;
- *   - for feature contributions, its length is equal to ``num_class * num_data * (num_feature + 1)``.
+ *   - for feature contributions, its length is equal to ``num_class * num_data * (num_feature + 1)``;
+ *   - for SHAP interaction values, its length is equal to ``num_class * num_data * (num_feature + 1) * (num_feature + 1)``.
  * \param handle Handle of booster
  * \param stream Arrow stream pointer
  * \param predict_type What should be predicted
  *   - ``C_API_PREDICT_NORMAL``: normal prediction, with transform (if needed);
  *   - ``C_API_PREDICT_RAW_SCORE``: raw score;
  *   - ``C_API_PREDICT_LEAF_INDEX``: leaf index;
- *   - ``C_API_PREDICT_CONTRIB``: feature contributions (SHAP values)
+ *   - ``C_API_PREDICT_CONTRIB``: feature contributions (SHAP values);
+ *   - ``C_API_PREDICT_INTERACTIONS``: SHAP interaction values
  * \param start_iteration Start index of the iteration to predict
  * \param num_iteration Number of iteration for prediction, <= 0 means no limit
  * \param parameter Other parameters for prediction, e.g. early stopping for prediction

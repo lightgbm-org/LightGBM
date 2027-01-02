@@ -1166,6 +1166,7 @@ class LGBMModel(_LGBMModelBase):
         pred_leaf: bool = False,
         pred_contrib: bool = False,
         validate_features: bool = False,
+        pred_interactions: bool = False,
         **kwargs: Any,
     ) -> _LGBM_PredictReturnType:
         """
@@ -1193,7 +1194,6 @@ class LGBMModel(_LGBMModelBase):
             .. note::
 
                 If you want to get more explanations for your model's predictions using SHAP values,
-                like SHAP interaction values,
                 you can install the shap package (https://github.com/slundberg/shap).
                 Note that unlike the shap package, with ``pred_contrib`` we return a matrix with an extra
                 column, where the last column is the expected value.
@@ -1203,6 +1203,19 @@ class LGBMModel(_LGBMModelBase):
         validate_features : bool, optional (default=False)
             If True, ensure that the features used to predict match the ones used to train.
             Used only if data is a DataFrame (pandas DataFrame, pyarrow Table or polars DataFrame).
+        pred_interactions : bool, optional (default=False)
+            Whether to predict SHAP interaction values.
+
+            .. note::
+
+                Each observation gets one matrix (one per class for multi-class models), with one row
+                and one column per feature. Unlike the shap package, we include an extra row
+                and column and store the expected value at ``matrix[-1, -1]``.
+                Summing each feature's row gives its Shapley value
+                (as returned by ``predict(X, pred_contrib=True)``).
+
+            .. versionadded:: 4.8.0
+
         **kwargs
             Other parameters for the prediction.
 
@@ -1214,6 +1227,8 @@ class LGBMModel(_LGBMModelBase):
             If ``pred_leaf=True``, the predicted leaf of every tree for each sample.
         X_SHAP_values : array-like of shape = [n_samples, n_features + 1] or shape = [n_samples, (n_features + 1) * n_classes] or list with n_classes length of such objects
             If ``pred_contrib=True``, the feature contributions for each sample.
+        X_SHAP_interaction_values : array-like of shape = [n_samples, n_features + 1, n_features + 1] or shape = [n_samples, n_classes, n_features + 1, n_features + 1]
+            If ``pred_interactions=True``, the SHAP interaction values for each sample.
         """  # noqa: DOC105
         if not self.__sklearn_is_fitted__():
             raise LGBMNotFittedError("Estimator not fitted, call fit before exploiting the model.")
@@ -1244,6 +1259,7 @@ class LGBMModel(_LGBMModelBase):
             "num_iteration",
             "pred_leaf",
             "pred_contrib",
+            "pred_interactions",
             *kwargs.keys(),
         ):
             predict_params.pop(alias, None)
@@ -1262,6 +1278,7 @@ class LGBMModel(_LGBMModelBase):
             pred_leaf=pred_leaf,
             pred_contrib=pred_contrib,
             validate_features=validate_features,
+            pred_interactions=pred_interactions,
             **predict_params,
         )
 
@@ -2180,6 +2197,7 @@ class LGBMClassifier(_LGBMClassifierBase, LGBMModel):
         pred_leaf: bool = False,
         pred_contrib: bool = False,
         validate_features: bool = False,
+        pred_interactions: bool = False,
         **kwargs: Any,
     ) -> _LGBM_PredictReturnType:
         """
@@ -2207,7 +2225,6 @@ class LGBMClassifier(_LGBMClassifierBase, LGBMModel):
             .. note::
 
                 If you want to get more explanations for your model's predictions using SHAP values,
-                like SHAP interaction values,
                 you can install the shap package (https://github.com/slundberg/shap).
                 Note that unlike the shap package, with ``pred_contrib`` we return a matrix with an extra
                 column, where the last column is the expected value.
@@ -2217,6 +2234,19 @@ class LGBMClassifier(_LGBMClassifierBase, LGBMModel):
         validate_features : bool, optional (default=False)
             If True, ensure that the features used to predict match the ones used to train.
             Used only if data is a DataFrame (pandas DataFrame, pyarrow Table or polars DataFrame).
+        pred_interactions : bool, optional (default=False)
+            Whether to predict SHAP interaction values.
+
+            .. note::
+
+                Each observation gets one matrix (one per class for multi-class models), with one row
+                and one column per feature. Unlike the shap package, we include an extra row
+                and column and store the expected value at ``matrix[-1, -1]``.
+                Summing each feature's row gives its Shapley value
+                (as returned by ``predict(X, pred_contrib=True)``).
+
+            .. versionadded:: 4.8.0
+
         **kwargs
             Other parameters for the prediction.
 
@@ -2228,6 +2258,8 @@ class LGBMClassifier(_LGBMClassifierBase, LGBMModel):
             If ``pred_leaf=True``, the predicted leaf of every tree for each sample.
         X_SHAP_values : array-like of shape = [n_samples, n_features + 1] or shape = [n_samples, (n_features + 1) * n_classes] or list with n_classes length of such objects
             If ``pred_contrib=True``, the feature contributions for each sample.
+        X_SHAP_interaction_values : array-like of shape = [n_samples, n_features + 1, n_features + 1] or shape = [n_samples, n_classes, n_features + 1, n_features + 1]
+            If ``pred_interactions=True``, the SHAP interaction values for each sample.
         """  # noqa: DOC105
         result = self.predict_proba(
             X=X,
@@ -2237,9 +2269,10 @@ class LGBMClassifier(_LGBMClassifierBase, LGBMModel):
             pred_leaf=pred_leaf,
             pred_contrib=pred_contrib,
             validate_features=validate_features,
+            pred_interactions=pred_interactions,
             **kwargs,
         )
-        if callable(self._objective) or raw_score or pred_leaf or pred_contrib:
+        if callable(self._objective) or raw_score or pred_leaf or pred_contrib or pred_interactions:
             return result
         else:
             class_index = np.argmax(result, axis=1)
@@ -2254,6 +2287,7 @@ class LGBMClassifier(_LGBMClassifierBase, LGBMModel):
         pred_leaf: bool = False,
         pred_contrib: bool = False,
         validate_features: bool = False,
+        pred_interactions: bool = False,
         **kwargs: Any,
     ) -> _LGBM_PredictReturnType:
         """
@@ -2281,7 +2315,6 @@ class LGBMClassifier(_LGBMClassifierBase, LGBMModel):
             .. note::
 
                 If you want to get more explanations for your model's predictions using SHAP values,
-                like SHAP interaction values,
                 you can install the shap package (https://github.com/slundberg/shap).
                 Note that unlike the shap package, with ``pred_contrib`` we return a matrix with an extra
                 column, where the last column is the expected value.
@@ -2291,6 +2324,19 @@ class LGBMClassifier(_LGBMClassifierBase, LGBMModel):
         validate_features : bool, optional (default=False)
             If True, ensure that the features used to predict match the ones used to train.
             Used only if data is a DataFrame (pandas DataFrame, pyarrow Table or polars DataFrame).
+        pred_interactions : bool, optional (default=False)
+            Whether to predict SHAP interaction values.
+
+            .. note::
+
+                Each observation gets one matrix (one per class for multi-class models), with one row
+                and one column per feature. Unlike the shap package, we include an extra row
+                and column and store the expected value at ``matrix[-1, -1]``.
+                Summing each feature's row gives its Shapley value
+                (as returned by ``predict(X, pred_contrib=True)``).
+
+            .. versionadded:: 4.8.0
+
         **kwargs
             Other parameters for the prediction.
 
@@ -2302,6 +2348,8 @@ class LGBMClassifier(_LGBMClassifierBase, LGBMModel):
             If ``pred_leaf=True``, the predicted leaf of every tree for each sample.
         X_SHAP_values : array-like of shape = [n_samples, n_features + 1] or shape = [n_samples, (n_features + 1) * n_classes] or list with n_classes length of such objects
             If ``pred_contrib=True``, the feature contributions for each sample.
+        X_SHAP_interaction_values : array-like of shape = [n_samples, n_features + 1, n_features + 1] or shape = [n_samples, n_classes, n_features + 1, n_features + 1]
+            If ``pred_interactions=True``, the SHAP interaction values for each sample.
         """  # noqa: DOC105
         result = super().predict(
             X=X,
@@ -2311,16 +2359,19 @@ class LGBMClassifier(_LGBMClassifierBase, LGBMModel):
             pred_leaf=pred_leaf,
             pred_contrib=pred_contrib,
             validate_features=validate_features,
+            pred_interactions=pred_interactions,
             **kwargs,
         )
-        if callable(self._objective) and not (raw_score or pred_leaf or pred_contrib):
+        if raw_score or pred_leaf or pred_contrib or pred_interactions:
+            return result
+        elif callable(self._objective):
             _log_warning(
                 "Cannot compute class probabilities or labels "
                 "due to the usage of customized objective function.\n"
                 "Returning raw scores instead."
             )
             return result
-        elif self.__is_multiclass or raw_score or pred_leaf or pred_contrib:  # type: ignore [operator]
+        elif self.__is_multiclass:
             return result
         else:
             error_msg = (
