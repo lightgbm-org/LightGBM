@@ -202,7 +202,17 @@ ignore = [
     # (pylint) use 'elif' instead of 'else' then 'if', to reduce indentation
     "PLR5501",
     # (flake8-pytest-style) `scope='function'` is implied in `@pytest.fixture()`
-    "PT003"
+    "PT003",
+    # (pyupgrade) use `list` instead of `List` for type annotations
+    "UP006",
+    # (pyupgrade) use `X | Y` instead of `Union[X, Y]` for type annotations
+    "UP007",
+    # (pyupgrade) unnecessary mode argument
+    "UP015",
+    # (pyupgrade) import is deprecated
+    "UP035",
+    # (pyupgrade) use `X | None` instead of `Optional[X]` for type annotations
+    "UP045"
 ]
 select = [
     # flake8-bugbear
@@ -231,6 +241,8 @@ select = [
     "SIM401",
     # flake8-print
     "T",
+    # pyupgrade
+    "UP",
     # pycodestyle (warnings)
     "W",
 ]

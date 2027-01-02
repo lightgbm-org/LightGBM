@@ -1,4 +1,3 @@
-# coding: utf-8
 """Scikit-learn wrapper interface for LightGBM."""
 
 import copy

@@ -18,7 +18,6 @@ permissions:
 
 env:
   COMPILER: gcc
-  OS_NAME: 'linux'
   TASK: 'check-links'
 
 jobs:

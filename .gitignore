@@ -387,6 +387,7 @@ ENV/
 lightgbm.model
 
 # saved or dumped model/data
+LightGBM_model.txt
 *.model
 *.pkl
 *.bin

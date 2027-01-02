@@ -1,4 +1,3 @@
-# coding: utf-8
 """Script for generating files with NuGet package metadata."""
 
 import datetime
@@ -39,8 +38,10 @@ if __name__ == "__main__":
         <copyright>Copyright {datetime.datetime.now().year} @ Microsoft</copyright>
         <tags>machine-learning data-mining distributed native boosting gbdt</tags>
         <dependencies> </dependencies>
+        <readme>README.md</readme>
     </metadata>
         <files>
+        <file src="..\..\README.md" target=""/>
         <file src="build\**" target="build"/>
         <file src="runtimes\**" target="runtimes"/>
         </files>

@@ -1,4 +1,3 @@
-# coding: utf-8
 import copy
 import itertools
 import json
@@ -71,7 +70,7 @@ def top_k_error(y_true, y_pred, k):
     if k == y_pred.shape[1]:
         return 0
     max_rest = np.max(-np.partition(-y_pred, k)[:, k:], axis=1)
-    return 1 - np.mean((y_pred[np.arange(len(y_true)), y_true] > max_rest))
+    return 1 - np.mean(y_pred[np.arange(len(y_true)), y_true] > max_rest)
 
 
 def constant_metric(preds, train_data):
@@ -660,7 +659,7 @@ def test_multi_class_error():
 def test_auc_mu(rng):
     # should give same result as binary auc for 2 classes
     X, y = load_digits(n_class=10, return_X_y=True)
-    y_new = np.zeros((len(y)))
+    y_new = np.zeros(len(y))
     y_new[y != 0] = 1
     lgb_X = lgb.Dataset(X, label=y_new)
     params = {"objective": "multiclass", "metric": "auc_mu", "verbose": -1, "num_classes": 2, "seed": 0}
@@ -1741,7 +1740,8 @@ def test_parameters_are_loaded_from_model_file(tmp_path, capsys, rng):
         model_contents = f.readlines()
     params_start = model_contents.index("parameters:\n")
     model_contents.insert(params_start + 1, "[max_conflict_rate: 0]\n")
-    with model_file.open("wt") as f:
+    # newline="\n" avoids Windows converting to "\r\n", which would make 'tree_sizes' wrong
+    with model_file.open("wt", newline="\n") as f:
         f.writelines(model_contents)
     bst = lgb.Booster(model_file=model_file)
     expected_msg = "[LightGBM] [Warning] Ignoring unrecognized parameter 'max_conflict_rate' found in model string."

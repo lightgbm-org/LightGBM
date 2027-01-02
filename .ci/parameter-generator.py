@@ -1,4 +1,3 @@
-# coding: utf-8
 """Helper script for generating config file and parameters list.
 
 This script generates LightGBM/src/io/config_auto.cpp file

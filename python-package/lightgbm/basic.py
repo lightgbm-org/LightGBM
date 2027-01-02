@@ -1,4 +1,3 @@
-# coding: utf-8
 """Wrapper for C API of LightGBM."""
 
 # This import causes lib_lightgbm.{dll,dylib,so} to be loaded.
@@ -170,12 +169,12 @@ def _get_sample_count(total_nrow: int, params: str) -> int:
 
 
 def _np2d_to_np1d(mat: np.ndarray) -> Tuple[np.ndarray, int]:
-    dtype: "np.typing.DTypeLike"
+    dtype: np.typing.DTypeLike
     if mat.dtype in (np.float32, np.float64):
         dtype = mat.dtype
     else:
         dtype = np.float32
-    order: "Literal['C', 'F']"
+    order: Literal["C", "F"]
     if mat.flags["F_CONTIGUOUS"]:
         order = "F"
         layout = _C_API_IS_COL_MAJOR
@@ -1414,7 +1413,9 @@ class _InnerPredictor:
             n_preds_sections = np.array([0] + n_preds, dtype=np.intp).cumsum()
             preds = np.empty(sum(n_preds), dtype=np.float64)
             for chunk, (start_idx_pred, end_idx_pred) in zip(
-                np.array_split(mat, sections), zip(n_preds_sections, n_preds_sections[1:], strict=True), strict=True
+                np.array_split(mat, sections),
+                zip(n_preds_sections[:-1], n_preds_sections[1:], strict=True),
+                strict=True,
             ):
                 # avoid memory consumption by arrays concatenation operations
                 self.__inner_predict_np2d(
@@ -1635,8 +1636,8 @@ class _InnerPredictor:
             n_preds_sections = np.array([0] + n_preds, dtype=np.intp).cumsum()
             preds = np.empty(sum(n_preds), dtype=np.float64)
             for (start_idx, end_idx), (start_idx_pred, end_idx_pred) in zip(
-                zip(sections, sections[1:], strict=True),
-                zip(n_preds_sections, n_preds_sections[1:], strict=True),
+                zip(sections[:-1], sections[1:], strict=True),
+                zip(n_preds_sections[:-1], n_preds_sections[1:], strict=True),
                 strict=True,
             ):
                 # avoid memory consumption by arrays concatenation operations
@@ -2976,7 +2977,7 @@ class Dataset:
             self.version += 1
             return self
 
-        dtype: "np.typing.DTypeLike"
+        dtype: np.typing.DTypeLike
         if field_name == "init_score":
             dtype = np.float64
             if _is_1d_collection(data):

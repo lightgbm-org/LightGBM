@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # LightGBM documentation build configuration file, created by
 # sphinx-quickstart on Thu May  4 14:30:58 2017.

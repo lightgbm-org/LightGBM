@@ -6,9 +6,14 @@
 #ifndef LIGHTGBM_TESTS_CPP_TESTS_TESTUTILS_H_
 #define LIGHTGBM_TESTS_CPP_TESTS_TESTUTILS_H_
 
+#include <gtest/gtest.h>
 #include <LightGBM/c_api.h>
 #include <LightGBM/dataset.h>
 
+#include <exception>
+#include <string>
+#include <type_traits>
+#include <typeinfo>
 #include <vector>
 
 using LightGBM::Metadata;
@@ -22,6 +27,31 @@ class TestUtils {
    */
   static int LoadDatasetFromExamples(const char* filename, const char* config, DatasetHandle* out);
 
+  /*!
+   * Runs 'fn' and checks that it throws an exception of type 'ExceptionType' whose what() is exactly
+   * 'expected_message'. Records a test failure otherwise (nothing thrown, a different type, or a different message).
+   *
+   * Inspired by 'pytest.raises()' used in Python tests here.
+   *
+   * Example: TestUtils::ExpectThrowsWithMessage<std::runtime_error>([&] { DoThing(); }, "thing failed");
+   */
+  template <typename ExceptionType, typename Fn>
+  static void ExpectThrowsWithMessage(Fn fn, const std::string& expected_message) {
+    static_assert(std::is_base_of<std::exception, ExceptionType>::value,
+                  "ExceptionType must derive from std::exception");
+    const std::string expected = std::string(typeid(ExceptionType).name()) + "(\"" + expected_message + "\")";
+    try {
+      fn();
+      ADD_FAILURE() << "expected " << expected << ", but nothing was thrown";
+    } catch (const ExceptionType& e) {
+      EXPECT_EQ(expected_message, e.what());
+    } catch (const std::exception& e) {
+      // typeid on a polymorphic reference gives the dynamic type of the exception that was thrown
+      ADD_FAILURE() << "expected " << expected << ", but got " << typeid(e).name() << "(\"" << e.what() << "\")";
+    } catch (...) {
+      ADD_FAILURE() << "expected " << expected << ", but got an exception not derived from std::exception";
+    }
+  }
 
   /*!
    * Creates a dense Dataset of random values.

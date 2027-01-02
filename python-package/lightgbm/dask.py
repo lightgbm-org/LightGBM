@@ -1,4 +1,3 @@
-# coding: utf-8
 """Distributed training with LightGBM and dask.distributed.
 
 This module enables you to perform distributed training with LightGBM on
@@ -824,7 +823,7 @@ def _train(
     machines = params.pop("machines")
 
     # figure out network params
-    worker_to_socket_future: Dict[str, "distributed.client.Future"] = {}
+    worker_to_socket_future: Dict[str, distributed.client.Future] = {}
     worker_addresses = worker_map.keys()
     if machines is not None:
         _log_info("Using passed-in 'machines' parameter")
