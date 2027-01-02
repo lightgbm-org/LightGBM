@@ -105,7 +105,3 @@ reference:
     contents:
       - '`getLGBMThreads`'
       - '`setLGBMThreads`'
-  - title: Deprecated
-    desc: Functionality that will be removed in the future
-    contents:
-      - '`lgb.interprete`'

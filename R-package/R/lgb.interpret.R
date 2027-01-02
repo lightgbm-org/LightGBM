@@ -100,16 +100,6 @@ lgb.interpret <- function(model,
 
 }
 
-#' @name lgb.interprete
-#' @title DEPRECATED - use lgb.interpret() instead
-#' @description Alias for \code{lgb.interpret}.
-#' @param ... Arguments passed through to \code{lgb.interpret}
-#' @export
-lgb.interprete <- function(...) {
-    warning("lgb.interprete() is deprecated and will be removed in a future release. Use lgb.interpret() instead.")
-    return(lgb.interpret(...))
-}
-
 #' @importFrom data.table data.table
 single.tree.interpret <- function(tree_dt,
                                   tree_id,
