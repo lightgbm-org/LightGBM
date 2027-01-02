@@ -77,22 +77,18 @@ _LGBM_GroupType = Union[
     List[float],
     List[int],
     np.ndarray,
-    pd_Series,
     nwt.IntoSeries,
 ]
 # 'position' intentionally does not support 'list' inputs
 # ref: https://github.com/lightgbm-org/LightGBM/pull/5929#discussion_r1262646998
 _LGBM_PositionType = Union[
     np.ndarray,
-    pd_Series,
     nwt.IntoSeries,
 ]
 _LGBM_InitScoreType = Union[
     List[float],
     List[List[float]],
     np.ndarray,
-    pd_Series,
-    pd_DataFrame,
     nwt.IntoSeries,
     nwt.IntoDataFrame,
 ]
@@ -100,7 +96,6 @@ _LGBM_TrainDataType = Union[
     str,
     Path,
     np.ndarray,
-    pd_DataFrame,
     scipy.sparse.spmatrix,
     "Sequence",
     List["Sequence"],
@@ -111,8 +106,6 @@ _LGBM_LabelType = Union[
     List[float],
     List[int],
     np.ndarray,
-    pd_Series,
-    pd_DataFrame,
     nwt.IntoSeries,
     nwt.IntoDataFrame,
 ]
@@ -120,7 +113,6 @@ _LGBM_PredictDataType = Union[
     str,
     Path,
     np.ndarray,
-    pd_DataFrame,
     scipy.sparse.spmatrix,
     nwt.IntoDataFrame,
 ]
@@ -137,7 +129,6 @@ _LGBM_WeightType = Union[
     List[float],
     List[int],
     np.ndarray,
-    pd_Series,
     nwt.IntoSeries,
 ]
 _LGBM_SetFieldType = Union[
@@ -146,8 +137,7 @@ _LGBM_SetFieldType = Union[
     List[float],
     List[int],
     np.ndarray,
-    pd_Series,
-    pd_DataFrame,
+    nwt.IntoSeries,
     nwt.IntoDataFrame,
 ]
 
@@ -1880,7 +1870,7 @@ class Dataset:
             .. versionadded:: 4.7.0
                 Support for ``polars`` inputs
 
-        label : list, numpy 1-D array, pandas Series / one-column DataFrame, pyarrow ChunkedArray, polars Series or None, optional (default=None)
+        label : list, numpy 1-D array, pandas Series / one-column DataFrame, polars Series / one-column DataFrame, pyarrow ChunkedArray / one-column Table or None, optional (default=None)
             Label of the data.
 
             .. versionadded:: 4.2.0
@@ -2767,7 +2757,7 @@ class Dataset:
             .. versionadded:: 4.7.0
                 Support for ``polars`` inputs
 
-        label : list, numpy 1-D array, pandas Series / one-column DataFrame, pyarrow ChunkedArray, polars Series or None, optional (default=None)
+        label : list, numpy 1-D array, pandas Series / one-column DataFrame, polars Series / one-column DataFrame, pyarrow ChunkedArray / one-column Table or None, optional (default=None)
             Label of the data.
 
             .. versionadded:: 4.2.0
@@ -3230,7 +3220,7 @@ class Dataset:
 
         Parameters
         ----------
-        label : list, numpy 1-D array, pandas Series / one-column DataFrame, pyarrow ChunkedArray, polars Series or None
+        label : list, numpy 1-D array, pandas Series / one-column DataFrame, polars Series / one-column DataFrame, pyarrow ChunkedArray / one-column Table or None
             The label information to be set into Dataset.
 
             .. versionadded:: 4.2.0
@@ -3246,10 +3236,11 @@ class Dataset:
         """  # noqa: DOC105
         self.label = label
         if self._handle is not None:
-            if isinstance(label, pd_DataFrame):
-                if len(label.columns) > 1:
+            if nwd.is_into_dataframe(label):
+                nw_label = nw.from_native(label)
+                if nw_label.shape[1] > 1:
                     raise ValueError("DataFrame for label cannot have multiple columns")
-                label = label.iloc[:, 0]
+                label = nw_label.get_column(nw_label.columns[0]).to_native()
             self.set_field("label", label)
             self.label = self.get_field("label")  # original values can be modified at cpp side
         return self
@@ -3426,7 +3417,7 @@ class Dataset:
 
         Returns
         -------
-        label : list, numpy 1-D array, pandas Series / one-column DataFrame, pyarrow ChunkedArray, polars Series or None
+        label : list, numpy 1-D array, pandas Series / one-column DataFrame, polars Series / one-column DataFrame, pyarrow ChunkedArray / one-column Table or None
             The label information from the Dataset.
             For a constructed ``Dataset``, this will only return a numpy array.
 
@@ -5069,7 +5060,7 @@ class Booster:
             .. versionadded:: 4.7.0
                 Support for ``polars`` inputs
 
-        label : list, numpy 1-D array, pandas Series / one-column DataFrame, pyarrow ChunkedArray, polars Series or None
+        label : list, numpy 1-D array, pandas Series / one-column DataFrame, polars Series / one-column DataFrame, pyarrow ChunkedArray / one-column Table or None
             Label for refit.
 
             .. versionadded:: 4.2.0

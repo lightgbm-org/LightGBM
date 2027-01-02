@@ -65,7 +65,6 @@ __all__ = [
 _LGBM_ScikitMatrixLike = Union[
     List[Union[List[float], List[int]]],
     np.ndarray,
-    pd_DataFrame,
     nwt.IntoDataFrame,
     scipy.sparse.spmatrix,
 ]
@@ -348,8 +347,8 @@ def _extract_evaluation_meta_data(
 def _validate_eval_set_Xy(
     *,
     eval_set: Optional[List[_LGBM_ScikitValidSet]],
-    eval_X: Optional[Union[_LGBM_ScikitMatrixLike, Tuple[_LGBM_ScikitMatrixLike]]],
-    eval_y: Optional[Union[_LGBM_LabelType, Tuple[_LGBM_LabelType]]],
+    eval_X: Optional[Union[_LGBM_ScikitMatrixLike, Tuple[_LGBM_ScikitMatrixLike, ...]]],
+    eval_y: Optional[Union[_LGBM_LabelType, Tuple[_LGBM_LabelType, ...]]],
 ) -> Optional[List[_LGBM_ScikitValidSet]]:
     """Validate eval args.
 
@@ -386,7 +385,7 @@ def _validate_eval_set_Xy(
                 raise ValueError("If eval_X is a tuple, y_val must be a tuple of same length, and vice versa.")
         if isinstance(eval_X, tuple) and isinstance(eval_y, tuple):
             eval_set = list(zip(eval_X, eval_y, strict=True))
-        else:
+        elif eval_y is not None and not isinstance(eval_X, tuple) and not isinstance(eval_y, tuple):
             eval_set = [(eval_X, eval_y)]
     return eval_set
 
@@ -850,8 +849,8 @@ class LGBMModel(_LGBMModelBase):
         callbacks: Optional[List[Callable]] = None,
         init_model: Optional[Union[str, Path, Booster, "LGBMModel"]] = None,
         *,
-        eval_X: Optional[Union[_LGBM_ScikitMatrixLike, Tuple[_LGBM_ScikitMatrixLike]]] = None,
-        eval_y: Optional[Union[_LGBM_LabelType, Tuple[_LGBM_LabelType]]] = None,
+        eval_X: Optional[Union[_LGBM_ScikitMatrixLike, Tuple[_LGBM_ScikitMatrixLike, ...]]] = None,
+        eval_y: Optional[Union[_LGBM_LabelType, Tuple[_LGBM_LabelType, ...]]] = None,
     ) -> "LGBMModel":
         """
         Build a gradient boosting model from the training set (X, y).
@@ -1623,8 +1622,8 @@ class LGBMRegressor(_LGBMRegressorBase, LGBMModel):
         callbacks: Optional[List[Callable]] = None,
         init_model: Optional[Union[str, Path, Booster, LGBMModel]] = None,
         *,
-        eval_X: Optional[Union[_LGBM_ScikitMatrixLike, Tuple[_LGBM_ScikitMatrixLike]]] = None,
-        eval_y: Optional[Union[_LGBM_LabelType, Tuple[_LGBM_LabelType]]] = None,
+        eval_X: Optional[Union[_LGBM_ScikitMatrixLike, Tuple[_LGBM_ScikitMatrixLike, ...]]] = None,
+        eval_y: Optional[Union[_LGBM_LabelType, Tuple[_LGBM_LabelType, ...]]] = None,
     ) -> "LGBMRegressor":
         """
         Build a gradient boosting model from the training set (X, y).
@@ -1971,8 +1970,8 @@ class LGBMClassifier(_LGBMClassifierBase, LGBMModel):
         callbacks: Optional[List[Callable]] = None,
         init_model: Optional[Union[str, Path, Booster, LGBMModel]] = None,
         *,
-        eval_X: Optional[Union[_LGBM_ScikitMatrixLike, Tuple[_LGBM_ScikitMatrixLike]]] = None,
-        eval_y: Optional[Union[_LGBM_LabelType, Tuple[_LGBM_LabelType]]] = None,
+        eval_X: Optional[Union[_LGBM_ScikitMatrixLike, Tuple[_LGBM_ScikitMatrixLike, ...]]] = None,
+        eval_y: Optional[Union[_LGBM_LabelType, Tuple[_LGBM_LabelType, ...]]] = None,
     ) -> "LGBMClassifier":
         """
         Build a gradient boosting model from the training set (X, y).
@@ -2591,8 +2590,8 @@ class LGBMRanker(LGBMModel):
         callbacks: Optional[List[Callable]] = None,
         init_model: Optional[Union[str, Path, Booster, LGBMModel]] = None,
         *,
-        eval_X: Optional[Union[_LGBM_ScikitMatrixLike, Tuple[_LGBM_ScikitMatrixLike]]] = None,
-        eval_y: Optional[Union[_LGBM_LabelType, Tuple[_LGBM_LabelType]]] = None,
+        eval_X: Optional[Union[_LGBM_ScikitMatrixLike, Tuple[_LGBM_ScikitMatrixLike, ...]]] = None,
+        eval_y: Optional[Union[_LGBM_LabelType, Tuple[_LGBM_LabelType, ...]]] = None,
     ) -> "LGBMRanker":
         """
         Build a gradient boosting model from the training set (X, y).
