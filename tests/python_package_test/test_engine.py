@@ -4303,6 +4303,21 @@ def test_linear_raises_informative_errors_on_unsupported_params():
         )
 
 
+def test_linear_raises_informative_error_on_subset_of_dataset_without_raw_data(rng):
+    X = rng.uniform(size=(100, 3))
+    y = rng.uniform(size=100)
+    # the subset gets linear_tree=True from train(), but the Dataset it is made from does not
+    subset = lgb.Dataset(X, label=y).subset(list(range(0, 100, 2)))
+    with (
+        pytest.warns(UserWarning, match=r"Overriding the parameters from Reference Dataset\."),
+        pytest.raises(
+            lgb.basic.LightGBMError,
+            match="Using linear trees requires that linear_tree=True be set before the training Dataset is constructed",
+        ),
+    ):
+        lgb.train(params={"linear_tree": True, "verbose": -1}, train_set=subset, num_boost_round=1)
+
+
 def test_predict_with_start_iteration():
     def inner_test(X, y, params, early_stopping_rounds):
         X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.1, random_state=42)
